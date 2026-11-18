@@ -1,0 +1,26 @@
+# Gera o instalador automaticamente no GitHub (nao precisa de nada instalado no seu computador).
+# Use: aba "Actions" > "Gerar instalador Windows" > "Run workflow". O Antropo-Setup.exe fica em "Artifacts".
+name: Gerar instalador Windows
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pyinstaller pypdf
+      - run: python -m unittest discover -s tests -t .
+        env:
+          PYTHONPATH: src
+      - run: pyinstaller --noconfirm installer/antropo.spec
+      - run: choco install innosetup -y --no-progress
+      - run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\antropo.iss'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Antropo-Setup
+          path: dist-installer/Antropo-Setup.exe

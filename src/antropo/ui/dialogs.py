@@ -5,6 +5,7 @@ from datetime import date
 from typing import Callable, Dict, List, Optional
 
 from PySide6.QtCore import QDate, Qt
+from PySide6.QtGui import QColor, QTextCharFormat
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDateEdit, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
                                QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
                                QPlainTextEdit, QScrollArea, QVBoxLayout, QWidget)
@@ -28,11 +29,15 @@ def make_date_edit(d: Optional[date]) -> QDateEdit:
     e.setCalendarPopup(True)
     e.setDisplayFormat("dd/MM/yyyy")
     e.setDate(to_qdate(d or date.today()))
+    cal = e.calendarWidget()                       # fins de semana em vermelho ficavam ilegíveis no fundo escuro
+    plain = QTextCharFormat()
+    plain.setForeground(QColor("#2A1D16"))
+    for day in (Qt.Monday, Qt.Tuesday, Qt.Wednesday, Qt.Thursday, Qt.Friday, Qt.Saturday, Qt.Sunday):
+        cal.setWeekdayTextFormat(day, plain)
     return e
 
 
 class PatientDialog(QDialog):
-    ETHNICITIES = (("Branco / outros", "white"), ("Negro", "black"), ("Asiático", "asian"))
     LANGS = (("Português", "pt"), ("English", "en"), ("Español", "es"))
 
     def __init__(self, repo: Repository, patient: Optional[Patient] = None, parent=None):
@@ -44,9 +49,6 @@ class PatientDialog(QDialog):
         self.name = QLineEdit()
         self.sex = QComboBox(); self.sex.addItem("Masculino", "M"); self.sex.addItem("Feminino", "F")
         self.birth = make_date_edit(date(1990, 1, 1))
-        self.ethnicity = QComboBox()
-        for label, v in self.ETHNICITIES:
-            self.ethnicity.addItem(label, v)
         self.athlete = QCheckBox("É atleta")
         self.sport = QLineEdit(); self.sport.setPlaceholderText("Modalidade")
         self.company = QLineEdit(); self.company.setPlaceholderText("Empresa / clube (opcional)")
@@ -56,7 +58,7 @@ class PatientDialog(QDialog):
             self.language.addItem(label, v)
         self.notes = QPlainTextEdit(); self.notes.setFixedHeight(70)
         for label, w in (("Nome *", self.name), ("Sexo *", self.sex), ("Nascimento *", self.birth),
-                         ("Etnia", self.ethnicity), ("", self.athlete), ("Modalidade", self.sport),
+                         ("", self.athlete), ("Modalidade", self.sport),
                          ("Empresa", self.company), ("E-mail", self.email), ("Telefone", self.phone),
                          ("Idioma do relatório", self.language), ("Observações", self.notes)):
             form.addRow(label, w)
@@ -66,7 +68,6 @@ class PatientDialog(QDialog):
             self.name.setText(patient.name)
             self.sex.setCurrentIndex(self.sex.findData(patient.sex))
             self.birth.setDate(to_qdate(patient.birth_date))
-            self.ethnicity.setCurrentIndex(self.ethnicity.findData(patient.ethnicity))
             self.athlete.setChecked(patient.athlete)
             self.sport.setText(patient.sport); self.company.setText(patient.company)
             self.email.setText(patient.email); self.phone.setText(patient.phone)
@@ -87,7 +88,6 @@ class PatientDialog(QDialog):
         p.name = self.name.text()
         p.sex = self.sex.currentData()
         p.birth_date = from_qdate(self.birth.date())
-        p.ethnicity = self.ethnicity.currentData()
         p.athlete = self.athlete.isChecked()
         p.sport = self.sport.text().strip() if p.athlete else ""
         p.company, p.email, p.phone = self.company.text().strip(), self.email.text().strip(), self.phone.text().strip()

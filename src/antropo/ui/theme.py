@@ -40,4 +40,15 @@ QTabBar::tab {{ background: transparent; padding: 8px 16px; border-bottom: 2px s
 QTabBar::tab:selected {{ color: {c['accent']}; border-bottom: 2px solid {c['accent']}; font-weight: 600; }}
 QGroupBox {{ border: 1px solid {c['border']}; border-radius: 8px; margin-top: 12px; padding-top: 10px; background: #FFFFFF; }}
 QGroupBox::title {{ subcontrol-origin: margin; left: 12px; padding: 0 6px; font-weight: 600; color: {c['accent']}; }}
+QMenu {{ background: #FFFFFF; color: {c['text']}; border: 1px solid {c['border']}; padding: 4px; }}
+QMenu::item {{ padding: 5px 18px; color: {c['text']}; }}
+QMenu::item:selected {{ background: {c['accent_soft']}; color: {c['text']}; }}
+QCalendarWidget {{ background: #FFFFFF; }}
+QCalendarWidget QWidget#qt_calendar_navigationbar {{ background: {c['accent']}; }}
+QCalendarWidget QToolButton {{ color: #FFFFFF; background: transparent; border: none; padding: 4px 8px; font-weight: 600; }}
+QCalendarWidget QToolButton:hover {{ background: {c['sidebar_active']}; }}
+QCalendarWidget QSpinBox {{ background: #FFFFFF; color: {c['text']}; border: 1px solid {c['border']}; }}
+QCalendarWidget QAbstractItemView:enabled {{ background: #FFFFFF; color: {c['text']};
+    selection-background-color: {c['accent']}; selection-color: #FFFFFF; }}
+QCalendarWidget QAbstractItemView:disabled {{ color: {c['previous']}; }}
 """

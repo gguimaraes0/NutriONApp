@@ -1,6 +1,6 @@
 """Configurações do usuário (cor do tema, pasta dos relatórios, etc.) guardadas em JSON.
 
-Fica em %APPDATA%\\Antropo no Windows (ou ~/.config/antropo em outros sistemas).
+Fica em %APPDATA%\\NutriON no Windows (ou ~/.config/nutrion em outros sistemas).
 A variável de ambiente ANTROPO_HOME muda o local (útil para testes).
 """
 from __future__ import annotations
@@ -35,8 +35,10 @@ def app_dir() -> Path:
     if home:
         return Path(home)
     if os.name == "nt":
-        return Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / "Antropo"
-    return Path.home() / ".config" / "antropo"
+        base, new, old = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")), "NutriON", "Antropo"
+    else:
+        base, new, old = Path.home() / ".config", "nutrion", "antropo"
+    return base / old if (base / old).is_dir() and not (base / new).exists() else base / new     # mantém dados antigos
 
 
 @dataclass
@@ -66,7 +68,7 @@ class Settings:
 
     # ---- caminhos ----------------------------------------------------------
     def resolved_reports_dir(self) -> Path:
-        return Path(self.reports_dir) if self.reports_dir else Path.home() / "Documents" / "Antropo" / "Relatórios"
+        return Path(self.reports_dir) if self.reports_dir else Path.home() / "Documents" / "NutriON" / "Relatórios"
 
     def resolved_backup_dir(self) -> Path:
         return Path(self.backup_dir) if self.backup_dir else app_dir() / "Backups"

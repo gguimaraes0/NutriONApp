@@ -226,7 +226,9 @@ class PatientView(QWidget):
     # ---- ações
     def new_assessment(self):
         s = self.get_settings()
-        d = AssessmentDialog(self.repo, self.patient, None, s.default_equation, s.default_target_fat_pct, self)
+        last = self.entries[-1].assessment if self.entries else None      # repete equação e meta da última avaliação
+        d = AssessmentDialog(self.repo, self.patient, None, last.equation if last else s.default_equation,
+                             last.target_fat_pct if last else s.default_target_fat_pct, self)
         if d.exec():
             self.load(self.patient.id, d.assessment.id)
             self.changed.emit()
@@ -398,8 +400,10 @@ class SettingsPage(QWidget):
         self.equation.setCurrentIndex(max(0, self.equation.findData(settings.default_equation)))
         self.target = QDoubleSpinBox(); self.target.setRange(1, 99); self.target.setDecimals(1); self.target.setSuffix(" %")
         self.target.setValue(settings.default_target_fat_pct)
-        calc = QGroupBox("Padrões para novas avaliações"); f3 = QFormLayout(calc)
-        f3.addRow("Equação de % de gordura", self.equation); f3.addRow("Meta de gordura", self.target)
+        calc = QGroupBox("Padrões para a 1ª avaliação de cada paciente"); f3 = QFormLayout(calc)
+        f3.addRow("Equação de % de gordura", self.equation); f3.addRow("Meta de gordura inicial", self.target)
+        hint = QLabel("A meta é de cada avaliação: ao criar uma nova, ela começa com a da avaliação anterior do mesmo paciente e pode ser mudada.")
+        hint.setObjectName("muted"); hint.setWordWrap(True); f3.addRow("", hint)
 
         # profissional
         self.pname = QLineEdit(settings.professional_name)

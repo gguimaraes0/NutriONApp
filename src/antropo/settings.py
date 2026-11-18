@@ -1,6 +1,6 @@
 """Configurações do usuário (cor do tema, pasta dos relatórios, etc.) guardadas em JSON.
 
-Fica em %APPDATA%\\NutriON no Windows (ou ~/.config/nutrion em outros sistemas).
+Fica em %APPDATA%\\NutriHR no Windows (ou ~/.config/nutrihr em outros sistemas).
 A variável de ambiente ANTROPO_HOME muda o local (útil para testes).
 """
 from __future__ import annotations
@@ -35,9 +35,9 @@ def app_dir() -> Path:
     if home:
         return Path(home)
     if os.name == "nt":
-        base, new, old = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")), "NutriON", "Antropo"
+        base, new, old = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")), "NutriHR", "Antropo"
     else:
-        base, new, old = Path.home() / ".config", "nutrion", "antropo"
+        base, new, old = Path.home() / ".config", "nutrihr", "antropo"
     return base / old if (base / old).is_dir() and not (base / new).exists() else base / new     # mantém dados antigos
 
 
@@ -54,6 +54,8 @@ class Settings:
     professional_registry: str = ""
     professional_contact: str = ""
     logo_path: str = ""
+    auto_backup: bool = True              # copia o banco ao fechar o programa
+    backup_keep: int = 10                 # quantas cópias automáticas manter
 
     # ---- validação ---------------------------------------------------------
     def validate(self) -> None:
@@ -63,12 +65,14 @@ class Settings:
             raise ValueError("Cor personalizada deve estar no formato #RRGGBB")
         if self.report_language not in ("pt", "en", "es"):
             raise ValueError("Idioma do relatório inválido")
+        if not isinstance(self.backup_keep, int) or isinstance(self.backup_keep, bool) or not 1 <= self.backup_keep <= 100:
+            raise ValueError("Quantidade de backups deve estar entre 1 e 100")
         if not 0 < self.default_target_fat_pct < 100:
             raise ValueError("% de gordura alvo deve estar entre 0 e 100")
 
     # ---- caminhos ----------------------------------------------------------
     def resolved_reports_dir(self) -> Path:
-        return Path(self.reports_dir) if self.reports_dir else Path.home() / "Documents" / "NutriON" / "Relatórios"
+        return Path(self.reports_dir) if self.reports_dir else Path.home() / "Documents" / "NutriHR" / "Relatórios"
 
     def resolved_backup_dir(self) -> Path:
         return Path(self.backup_dir) if self.backup_dir else app_dir() / "Backups"

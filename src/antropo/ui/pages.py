@@ -5,11 +5,11 @@ import sqlite3
 from pathlib import Path
 from typing import Callable, List, Optional
 
-from PySide6.QtCore import QSize, Qt, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
-                               QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QSplitter,
+                               QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSpinBox, QSplitter,
                                QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from .. import services, settings as settings_mod
@@ -18,8 +18,11 @@ from ..db import Patient, Repository
 from ..report import export_longitudinal, export_report
 from ..report.pdf import fmt, fmt_date
 from ..settings import PALETTES, Settings
-from ..viewmodels import comparison_table, longitudinal_table, patient_subtitle
-from .dialogs import AssessmentDialog, PatientDialog
+from .. import __version__
+from ..errorlog import log_exception  # noqa: F401  (usado pelo app.py)
+from ..importer import read_workbook
+from ..viewmodels import chart_series, comparison_table, longitudinal_table, patient_subtitle
+from .dialogs import AssessmentDialog, ImportDialog, PatientDialog
 
 
 def open_file(path: Path) -> None:
@@ -65,6 +68,59 @@ class KpiCard(QFrame):
 
     def set(self, value: str, sub: str = ""):
         self.value.setText(value); self.sub.setText(sub)
+
+
+class LineChart(QWidget):
+    """Gráfico de linha simples desenhado com QPainter (sem bibliotecas extras)."""
+
+    def __init__(self, title, labels, values, nd, colors):
+        super().__init__()
+        self.title, self.labels, self.values, self.nd, self.c = title, labels, values, nd, colors
+        self.setMinimumHeight(210)
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w, h = self.width(), self.height()
+        p.setPen(QPen(QColor(self.c["border"]), 1))
+        p.setBrush(QColor("#FFFFFF"))
+        p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 10, 10)
+        p.setPen(QColor(self.c["text"]))
+        f = QFont(); f.setBold(True); f.setPointSize(10); p.setFont(f)
+        p.drawText(14, 22, self.title)
+        small = QFont(); small.setPointSize(8); p.setFont(small)
+        x0, x1, y0, y1 = 50.0, w - 18.0, h - 30.0, 40.0          # y0 = base, y1 = topo
+        vals = [v for v in self.values if v is not None]
+        if not vals:
+            p.setPen(QColor(self.c["muted"])); p.drawText(QRectF(0, 0, w, h), Qt.AlignCenter, "sem dados")
+            return
+        lo, hi = min(vals), max(vals)
+        pad = (hi - lo) * 0.2 if hi > lo else max(abs(hi) * 0.05, 0.5)
+        lo, hi = lo - pad, hi + pad
+        n = len(self.values)
+        xs = [x0 + (i + 0.5) * (x1 - x0) / n for i in range(n)]
+        Y = lambda v: y0 - (v - lo) / (hi - lo) * (y0 - y1)
+        for g in (lo + pad, (lo + hi) / 2, hi - pad):             # linhas de grade
+            p.setPen(QPen(QColor(self.c["border"]), 1))
+            p.drawLine(QPointF(x0, Y(g)), QPointF(x1, Y(g)))
+            p.setPen(QColor(self.c["muted"]))
+            p.drawText(QRectF(0, Y(g) - 8, x0 - 6, 16), Qt.AlignRight | Qt.AlignVCenter, fmt(g, self.nd))
+        accent = QColor(self.c["accent"])
+        p.setPen(QPen(accent, 2))
+        for i in range(n - 1):
+            if self.values[i] is not None and self.values[i + 1] is not None:
+                p.drawLine(QPointF(xs[i], Y(self.values[i])), QPointF(xs[i + 1], Y(self.values[i + 1])))
+        step = 1 if n <= 8 else 2 if n <= 16 else 3
+        for i, v in enumerate(self.values):
+            if v is not None:
+                p.setPen(QPen(QColor("#FFFFFF"), 1.5)); p.setBrush(accent)
+                p.drawEllipse(QPointF(xs[i], Y(v)), 4, 4)
+                if n <= 8:
+                    p.setPen(QColor(self.c["text"]))
+                    p.drawText(QRectF(xs[i] - 30, Y(v) - 22, 60, 16), Qt.AlignCenter, fmt(v, self.nd))
+            if i % step == 0 or i == n - 1:
+                p.setPen(QColor(self.c["muted"]))
+                p.drawText(QRectF(xs[i] - 30, y0 + 6, 60, 16), Qt.AlignCenter, self.labels[i])
 
 
 # ------------------------------------------------------------------ paciente
@@ -118,13 +174,16 @@ class PatientView(QWidget):
         self.av_stack = QStackedWidget(); self.av_stack.addWidget(self.empty_av); self.av_stack.addWidget(self.dash)
 
         # ---- aba Longitudinal
+        self.chart_grid = QGridLayout()
         self.long_holder = QVBoxLayout()
         self.btn_long = QPushButton("Gerar relatório longitudinal (PDF)"); self.btn_long.setObjectName("primary")
         self.btn_long.clicked.connect(self.make_longitudinal)
         hint = QLabel("Marque as avaliações que entram no relatório. Ele é separado do relatório Anterior × Atual.")
         hint.setObjectName("muted")
-        lw = QWidget(); ll = QVBoxLayout(lw)
-        ll.addWidget(hint); ll.addLayout(self.long_holder, 1); ll.addWidget(self.btn_long, 0, Qt.AlignRight)
+        inner = QWidget(); ll = QVBoxLayout(inner)
+        ll.addLayout(self.chart_grid); ll.addWidget(hint); ll.addLayout(self.long_holder)
+        ll.addWidget(self.btn_long, 0, Qt.AlignRight)
+        lw = QScrollArea(); lw.setWidgetResizable(True); lw.setWidget(inner); lw.setFrameShape(QFrame.NoFrame)
         self.long_table: Optional[QTableWidget] = None
 
         self.tabs = QTabWidget(); self.tabs.addTab(self.av_stack, "Avaliações"); self.tabs.addTab(lw, "Longitudinal")
@@ -210,10 +269,17 @@ class PatientView(QWidget):
             w = self.long_holder.takeAt(0).widget()
             if w:
                 w.deleteLater()
+        while self.chart_grid.count():
+            w = self.chart_grid.takeAt(0).widget()
+            if w:
+                w.deleteLater()
         if not self.entries:
             return
+        for i, (title, labels, values, nd) in enumerate(chart_series(self.entries)):
+            self.chart_grid.addWidget(LineChart(title, labels, values, nd, self.get_settings().colors()), i // 2, i % 2)
         headers, rows = longitudinal_table(self.entries)
         t = make_table(headers, rows, numeric_from=2)
+        t.setMinimumHeight(min(60 + 30 * len(rows), 420))
         for r in range(t.rowCount()):                 # caixa de seleção na primeira coluna
             it = t.item(r, 0)
             it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
@@ -312,11 +378,14 @@ class PatientsPage(QWidget):
         self.list = QListWidget()
         new = QPushButton("+ Novo paciente"); new.setObjectName("primary")
         new.clicked.connect(self.new_patient)
+        imp = QPushButton("Importar planilha…")
+        imp.clicked.connect(self.import_workbook)
+        self.get_settings = get_settings
         self.search.textChanged.connect(self.refresh)
         self.archived.toggled.connect(self.refresh)
         self.list.currentItemChanged.connect(self.select)
         side = QWidget(); sl = QVBoxLayout(side); sl.setContentsMargins(0, 0, 8, 0)
-        for w in (self.search, self.archived, self.list, new):
+        for w in (self.search, self.archived, self.list, new, imp):
             sl.addWidget(w)
         side.setMinimumWidth(240); side.setMaximumWidth(340)
         self.view = PatientView(repo, get_settings)
@@ -361,6 +430,35 @@ class PatientsPage(QWidget):
                     self.select(self.list.item(r))
 
 
+    def import_workbook(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Escolher planilha", str(Path.home()), "Planilhas Excel (*.xlsx *.xlsm)")
+        if not path:
+            return
+        try:
+            wb = read_workbook(path)
+        except Exception as ex:
+            QMessageBox.warning(self, "Importar planilha", f"Não consegui ler a planilha:\n{ex}")
+            return
+        note = ("A planilha não tem a data de nascimento: informe para que a idade seja calculada corretamente."
+                if wb.birth_missing else "Confira os dados lidos da planilha.")
+        same = [p for p in self.repo.list_patients(wb.patient.name, True) if p.name.strip().lower() == wb.patient.name.lower()]
+        if same:
+            note += " Atenção: já existe um paciente com este nome."
+        d = PatientDialog(self.repo, wb.patient, self, title="Importar paciente", note=note)
+        if not d.exec():
+            return
+        if wb.assessments:
+            s = self.get_settings()
+            ImportDialog(self.repo, d.patient, wb, s.default_equation, s.default_target_fat_pct, self).exec()
+        else:
+            QMessageBox.information(self, "Importar planilha", "O paciente foi criado, mas a planilha não tem medidas preenchidas.")
+        self.refresh()
+        for r in range(self.list.count()):
+            if self.list.item(r).data(Qt.UserRole) == d.patient.id:
+                self.list.setCurrentRow(r)
+                self.select(self.list.item(r))
+
+
 # ------------------------------------------------------------------ configurações
 class SettingsPage(QWidget):
     applied = Signal()
@@ -390,8 +488,12 @@ class SettingsPage(QWidget):
         folders = QGroupBox("Pastas"); f2 = QFormLayout(folders)
         f2.addRow("Relatórios (PDF)", self.folder_row(self.reports))
         f2.addRow("Backups", self.folder_row(self.backups))
+        self.auto_backup = QCheckBox("Fazer backup automático ao fechar o programa")
+        self.auto_backup.setChecked(settings.auto_backup)
+        self.keep = QSpinBox(); self.keep.setRange(1, 100); self.keep.setValue(settings.backup_keep)
+        self.keep.setSuffix(" cópias")
         bk = QPushButton("Fazer backup agora"); bk.clicked.connect(self.backup_now)
-        f2.addRow("", bk)
+        f2.addRow("", self.auto_backup); f2.addRow("Manter as últimas", self.keep); f2.addRow("", bk)
 
         # cálculos
         self.equation = QComboBox()
@@ -416,13 +518,17 @@ class SettingsPage(QWidget):
         f4.addRow("Nome", self.pname); f4.addRow("Registro profissional", self.preg)
         f4.addRow("Contato", self.pcontact); f4.addRow("Logo (opcional)", logo_row)
 
+        about = QGroupBox("Sobre"); f5 = QFormLayout(about)
+        f5.addRow("Versão", QLabel(__version__))
+        f5.addRow("Dados dos pacientes", QLabel(str(settings_mod.app_dir())))
+        openf = QPushButton("Abrir pasta de dados"); openf.clicked.connect(lambda: open_file(settings_mod.app_dir()))
+        f5.addRow("", openf)
         self.status = QLabel(""); self.status.setObjectName("muted")
         save = QPushButton("Salvar configurações"); save.setObjectName("primary"); save.clicked.connect(self.save)
         inner = QWidget(); il = QVBoxLayout(inner)
-        for g in (look, folders, calc, prof):
+        for g in (look, folders, calc, prof, about):
             il.addWidget(g)
         il.addWidget(save, 0, Qt.AlignLeft); il.addWidget(self.status); il.addStretch(1)
-        from PySide6.QtWidgets import QScrollArea
         sc = QScrollArea(); sc.setWidgetResizable(True); sc.setWidget(inner); sc.setFrameShape(QFrame.NoFrame)
         lay = QVBoxLayout(self); lay.addWidget(title); lay.addWidget(sc)
 
@@ -461,6 +567,7 @@ class SettingsPage(QWidget):
         s = self.settings
         new = Settings(**{**s.__dict__, "theme": self.theme.currentData(), "custom_accent": self.accent.text().strip(),
                           "reports_dir": self.reports.text().strip(), "backup_dir": self.backups.text().strip(),
+                          "auto_backup": self.auto_backup.isChecked(), "backup_keep": self.keep.value(),
                           "default_equation": self.equation.currentData(),
                           "default_target_fat_pct": self.target.value(),
                           "professional_name": self.pname.text().strip(),

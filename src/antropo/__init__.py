@@ -1,2 +1,2 @@
-"""Antropo – avaliação antropométrica."""
-__version__ = "0.1.0"
+"""NutriHR - avaliação antropométrica."""
+__version__ = "1.0.0"

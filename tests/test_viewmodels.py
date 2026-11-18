@@ -120,3 +120,32 @@ class TablesTest(unittest.TestCase):
         self.p.athlete, self.p.sport = True, "Judô"
         self.assertIn("Atleta (Judô)", patient_subtitle(self.p, date(2025, 1, 10)))
         self.assertIn("35 anos", patient_subtitle(self.p, date(2025, 1, 10)))
+
+
+class PlausibleTest(unittest.TestCase):
+    def test_unusual_value_warns_but_does_not_block(self):
+        f = AssessmentForm(patient())
+        f.set("height", 0, "18")
+        s = f.status("height")
+        self.assertEqual(s.unusual, [0])
+        self.assertIn("incomum", s.message)
+        self.assertEqual(f.unusual_values(), ["Estatura"])
+        self.assertEqual(f.errors(), [])            # só avisa
+        f.set("height", 0, "170")
+        self.assertEqual(f.unusual_values(), [])
+
+    def test_chart_series(self):
+        from antropo.viewmodels import chart_series
+        import json
+        from pathlib import Path
+        from antropo.db import Repository, connect
+        from antropo import services
+        g = {s["id"]: s["measures"] for s in json.loads(
+            (Path(__file__).parent / "golden" / "golden.json").read_text(encoding="utf-8"))}
+        repo = Repository(connect(":memory:"))
+        p = repo.add_patient(Patient("X", "M", date(1990, 1, 1)))
+        repo.add_assessment(Assessment(p.id, date(2025, 1, 10), g["g1_idade35"]))
+        series = chart_series(services.history(repo, p.id))
+        title, labels, vals, nd = series[1]
+        self.assertEqual((title, labels), ("% de gordura", ["Av.1"]))
+        self.assertAlmostEqual(vals[0], 21.9, delta=3)       # em pontos percentuais, não fração

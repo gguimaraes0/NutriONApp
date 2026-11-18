@@ -8,7 +8,8 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
                                QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
-from .. import settings as settings_mod
+from .. import __version__, services, settings as settings_mod
+from ..errorlog import log_exception
 from ..db import Repository, connect
 from .pages import PatientsPage, SettingsPage
 from .theme import stylesheet
@@ -17,12 +18,12 @@ from .theme import stylesheet
 class MainWindow(QMainWindow):
     def __init__(self, repo: Repository, settings, conn):
         super().__init__()
-        self.settings = settings
-        self.setWindowTitle("NutriON - Avaliação antropométrica")
+        self.settings, self.conn = settings, conn
+        self.setWindowTitle("NutriHR - Avaliação antropométrica")
         self.resize(1280, 800)
         side = QFrame(); side.setObjectName("sidebar"); side.setFixedWidth(200)
         sl = QVBoxLayout(side)
-        brand = QLabel("NutriON"); brand.setObjectName("brand"); sl.addWidget(brand)
+        brand = QLabel("NutriHR"); brand.setObjectName("brand"); sl.addWidget(brand)
         self.stack = QStackedWidget()
         self.patients = PatientsPage(repo, lambda: self.settings)
         self.config = SettingsPage(settings, conn)
@@ -34,6 +35,8 @@ class MainWindow(QMainWindow):
         group.setExclusive(True)
         group.idClicked.connect(self.stack.setCurrentIndex)
         sl.addStretch(1)
+        ver = QLabel(f"Versão {__version__}"); ver.setStyleSheet("color:#A89587; font-size:11px;")
+        sl.addWidget(ver)
         root = QWidget(); rl = QHBoxLayout(root); rl.setContentsMargins(0, 0, 0, 0); rl.setSpacing(0)
         rl.addWidget(side)
         body = QWidget(); bl = QVBoxLayout(body); bl.setContentsMargins(20, 16, 20, 16); bl.addWidget(self.stack)
@@ -41,13 +44,42 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(root)
         self.apply_theme()
 
+    def closeEvent(self, event):
+        if self.settings.auto_backup:                     # nunca impede o programa de fechar
+            services.auto_backup(self.conn, self.settings.resolved_backup_dir(), self.settings.backup_keep)
+        super().closeEvent(event)
+
     def apply_theme(self):
         QApplication.instance().setStyleSheet(stylesheet(self.settings.colors()))
 
 
+_in_hook = False
+
+
+def install_excepthook() -> None:
+    """Erro inesperado: grava no log e mostra uma janela em português em vez de fechar em silêncio."""
+    def hook(t, e, tb):
+        global _in_hook
+        if issubclass(t, KeyboardInterrupt) or _in_hook:
+            sys.__excepthook__(t, e, tb)
+            return
+        _in_hook = True
+        try:
+            log = settings_mod.app_dir() / "nutrihr.log"
+            log_exception(log, t, e, tb, __version__)
+            QMessageBox.critical(None, "NutriHR", "Ocorreu um erro inesperado, mas seus dados estão salvos.\n\n"
+                                 f"Se acontecer de novo, envie este arquivo para o suporte:\n{log}")
+        except Exception:
+            pass
+        finally:
+            _in_hook = False
+    sys.excepthook = hook
+
+
 def main() -> int:
     app = QApplication(sys.argv)
-    app.setApplicationName("NutriON")
+    app.setApplicationName("NutriHR")
+    install_excepthook()
     icon = Path(__file__).parent / "assets" / "icon.png"
     if icon.is_file():
         app.setWindowIcon(QIcon(str(icon)))
@@ -55,7 +87,7 @@ def main() -> int:
     try:
         conn = connect(settings_mod.app_dir() / "antropo.db")
     except Exception as e:
-        QMessageBox.critical(None, "NutriON", f"Não foi possível abrir o banco de dados:\n{e}")
+        QMessageBox.critical(None, "NutriHR", f"Não foi possível abrir o banco de dados:\n{e}")
         return 1
     win = MainWindow(Repository(conn), settings, conn)
     win.show()

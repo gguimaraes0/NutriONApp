@@ -14,6 +14,8 @@ from ..calc import EQUATIONS, LABELS
 from ..db import Patient, Repository, ValidationError
 from ..report.pdf import fmt
 from ..viewmodels import MEASURE_GROUPS, AssessmentForm
+from ..db import Assessment
+from PySide6.QtWidgets import QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView
 
 
 def to_qdate(d: date) -> QDate:
@@ -40,10 +42,11 @@ def make_date_edit(d: Optional[date]) -> QDateEdit:
 class PatientDialog(QDialog):
     LANGS = (("Português", "pt"), ("English", "en"), ("Español", "es"))
 
-    def __init__(self, repo: Repository, patient: Optional[Patient] = None, parent=None):
+    def __init__(self, repo: Repository, patient: Optional[Patient] = None, parent=None, title: str = "",
+                 note: str = ""):
         super().__init__(parent)
         self.repo, self.patient = repo, patient
-        self.setWindowTitle("Editar paciente" if patient else "Novo paciente")
+        self.setWindowTitle(title or ("Editar paciente" if patient and patient.id else "Novo paciente"))
         self.setMinimumWidth(460)
         form = QFormLayout()
         self.name = QLineEdit()
@@ -80,6 +83,9 @@ class PatientDialog(QDialog):
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
         lay = QVBoxLayout(self)
+        if note:
+            n = QLabel(note); n.setWordWrap(True); n.setStyleSheet("color:#A66A00;")
+            lay.addWidget(n)
         lay.addLayout(form)
         lay.addWidget(buttons)
 
@@ -206,7 +212,7 @@ class AssessmentDialog(QDialog):
         self.final_labels[key].setText(fmt(s.consolidated.final, 1))
         self.msg_labels[key].setText(s.message)
         for i, e in enumerate(self.edits[key]):
-            state = "invalid" if i in s.invalid else "warn" if (s.needs_third and i == 2) else ""
+            state = ("invalid" if i in s.invalid else "warn" if (s.needs_third and i == 2) or i in s.unusual else "")
             if e.property("state") != state:
                 e.setProperty("state", state)
                 e.style().unpolish(e); e.style().polish(e)
@@ -230,6 +236,12 @@ class AssessmentDialog(QDialog):
     def _save(self):
         self._header_changed()
         self.form.notes = self.notes.toPlainText()
+        odd = self.form.unusual_values()
+        if odd and QMessageBox.question(
+                self, "Valores incomuns",
+                "Estas medidas estão fora do esperado e podem ser erro de digitação:\n\n- " + "\n- ".join(odd)
+                + "\n\nSalvar mesmo assim?") != QMessageBox.Yes:
+            return
         pend = self.form.pending_third()
         if pend and QMessageBox.question(
                 self, "3ª medida pendente",
@@ -246,4 +258,60 @@ class AssessmentDialog(QDialog):
         except (ValueError, ValidationError) as e:
             QMessageBox.warning(self, "Verifique os dados", str(e))
             return
+        self.accept()
+
+
+class ImportDialog(QDialog):
+    """Escolha de quais avaliações da planilha entram para o paciente já cadastrado."""
+
+    def __init__(self, repo: Repository, patient: Patient, workbook, equation: str, target: float, parent=None):
+        super().__init__(parent)
+        self.repo, self.patient, self.equation, self.target = repo, patient, equation, target
+        self.items = workbook.assessments
+        self.imported = 0
+        self.setWindowTitle(f"Importar avaliações - {patient.name}")
+        self.resize(620, 420)
+        hint = QLabel("Marque as avaliações que deseja importar e confira as datas. Avaliações sem data na planilha "
+                      "ficam desmarcadas: informe a data para importá-las.")
+        hint.setWordWrap(True)
+        self.table = QTableWidget(len(self.items), 4)
+        self.table.setHorizontalHeaderLabels(["Importar", "Aba", "Data da avaliação", "Medidas preenchidas"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.edits = []
+        for r, a in enumerate(self.items):
+            chk = QTableWidgetItem(); chk.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
+            chk.setCheckState(Qt.Checked if a.date else Qt.Unchecked)
+            self.table.setItem(r, 0, chk)
+            self.table.setItem(r, 1, QTableWidgetItem(a.tab))
+            e = make_date_edit(a.date)
+            self.edits.append(e)
+            self.table.setCellWidget(r, 2, e)
+            self.table.setItem(r, 3, QTableWidgetItem(str(len(a.measures))))
+            if not a.date:
+                e.dateChanged.connect(lambda _d, row=r: self.table.item(row, 0).setCheckState(Qt.Checked))
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.setColumnWidth(2, 150)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Ok).setText("Importar")
+        buttons.button(QDialogButtonBox.Ok).setObjectName("primary")
+        buttons.button(QDialogButtonBox.Cancel).setText("Pular")
+        buttons.accepted.connect(self._import); buttons.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addWidget(hint); lay.addWidget(self.table, 1); lay.addWidget(buttons)
+
+    def _import(self):
+        problems = []
+        for r, a in enumerate(self.items):
+            if self.table.item(r, 0).checkState() != Qt.Checked:
+                continue
+            try:
+                self.repo.add_assessment(Assessment(self.patient.id, from_qdate(self.edits[r].date()),
+                                                    a.measures, self.equation, self.target))
+                self.imported += 1
+            except (ValidationError, ValueError) as e:
+                problems.append(f"{a.tab}: {e}")
+        if problems:
+            QMessageBox.warning(self, "Algumas avaliações não foram importadas", "\n".join(problems))
         self.accept()

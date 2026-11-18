@@ -2,7 +2,7 @@
 aviso de 3ª medida e prévia dos resultados. Fica separada para ser testada fora da janela."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Dict, List, Optional, Tuple
 
@@ -42,12 +42,23 @@ def parse_number(text: str) -> Optional[float]:
     return n
 
 
+# faixas plausíveis (amplas, para crianças e adultos); fora delas o programa só pede para conferir
+PLAUSIBLE: Dict[str, Tuple[float, float]] = {
+    "mass": (2, 300), "height": (40, 230), "sitting_height": (30, 130), "arm_span": (40, 250),
+    "arm_relaxed": (8, 70), "arm_flexed": (8, 70), "waist": (30, 200), "hip": (30, 200), "thigh": (15, 100),
+    "calf": (10, 70), "sf_triceps": (1, 80), "sf_subscapular": (1, 80), "sf_biceps": (1, 80), "sf_iliac": (1, 80),
+    "sf_supraspinal": (1, 80), "sf_abdominal": (1, 80), "sf_thigh": (1, 80), "sf_calf": (1, 80),
+    "d_humerus": (3, 12), "d_wrist": (2, 10), "d_femur": (5, 15),
+}
+
+
 @dataclass
 class RowStatus:
     consolidated: Consolidated
     invalid: List[int]                # índices (0-2) com texto inválido
     needs_third: bool                 # erro acima do limite e 3ª medida ainda vazia
     message: str                      # texto curto para mostrar ao lado do campo
+    unusual: List[int] = field(default_factory=list)   # índices com valor fora da faixa plausível
 
 
 class AssessmentForm:
@@ -96,11 +107,19 @@ class AssessmentForm:
             msg = f"erro {c.error_pct * 100:+.1f}%: faça a 3ª medida".replace(".", ",")
         else:
             msg = f"erro {c.error_pct * 100:+.1f}%".replace(".", ",")
-        return RowStatus(c, bad, needs, msg)
+        lo, hi = PLAUSIBLE[key]
+        unusual = [i for i, v in enumerate(vals) if v is not None and not lo <= v <= hi]
+        if unusual and not bad:
+            msg = f"valor incomum: confira (esperado {lo:g} a {hi:g})"
+        return RowStatus(c, bad, needs, msg, unusual)
 
     def pending_third(self) -> List[str]:
         """Rótulos das medidas que ainda pedem 3ª coleta."""
         return [LABELS[k] for k in MEASURE_KEYS if self.status(k).needs_third]
+
+    def unusual_values(self) -> List[str]:
+        """Rótulos das medidas com valor fora da faixa plausível (não impede salvar)."""
+        return [LABELS[k] for k in MEASURE_KEYS if self.status(k).unusual]
 
     def errors(self) -> List[str]:
         """Problemas que impedem salvar."""
@@ -215,3 +234,18 @@ def patient_subtitle(patient: Patient, on: Optional[date] = None) -> str:
     if patient.company:
         parts.append(patient.company)
     return "  ·  ".join(parts)
+
+
+# ---------------------------------------------------------------- gráficos da aba Longitudinal
+CHART_SPECS = [("Massa corporal (kg)", SUMMARY_ROWS[0]), ("% de gordura", SUMMARY_ROWS[5]),
+               ("Massa muscular (kg)", SUMMARY_ROWS[9]), ("Cintura (cm)", SUMMARY_ROWS[3])]
+
+
+def chart_series(entries: List[HistoryEntry]) -> List[Tuple[str, List[str], List[Optional[float]], int]]:
+    """(título, rótulos do eixo X, valores, casas decimais) de cada gráfico. % de gordura vem em pontos percentuais."""
+    labels = [f"Av.{e.number}" for e in entries]
+    out = []
+    for title, (_, fn, nd, pct) in CHART_SPECS:
+        vals = [_val(fn, e.results) for e in entries]
+        out.append((title, labels, [None if v is None else (v * 100 if pct else v) for v in vals], nd))
+    return out

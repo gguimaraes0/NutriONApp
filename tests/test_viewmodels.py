@@ -149,3 +149,22 @@ class PlausibleTest(unittest.TestCase):
         title, labels, vals, nd = series[1]
         self.assertEqual((title, labels), ("% de gordura", ["Av.1"]))
         self.assertAlmostEqual(vals[0], 21.9, delta=3)       # em pontos percentuais, não fração
+
+
+class PrefillTest(unittest.TestCase):
+    def test_new_assessment_copies_stable_measures_only(self):
+        prev = Assessment(1, date(2025, 1, 10), {"height": [170.5, 170.5, None], "mass": [80, 80, None],
+                                                 "d_wrist": [5.3, 5.3, None], "waist": [90, 90, None]}, id=3)
+        f = AssessmentForm(patient(), None, previous=prev)
+        self.assertEqual(f.text("height", 0), "170,5")
+        self.assertEqual(f.text("d_wrist", 1), "5,3")
+        self.assertEqual(f.text("mass", 0), "")                    # peso e perímetros não são copiados
+        self.assertEqual(f.text("waist", 0), "")
+        self.assertEqual(sorted(f.prefilled), ["Estatura", "Punho"])
+
+    def test_editing_existing_does_not_prefill(self):
+        prev = Assessment(1, date(2025, 1, 10), {"height": [170, 170, None]})
+        cur = Assessment(1, date(2025, 2, 10), {"mass": [80, 80, None]}, id=4)
+        f = AssessmentForm(patient(), cur, previous=prev)
+        self.assertEqual(f.text("height", 0), "")
+        self.assertEqual(f.prefilled, [])

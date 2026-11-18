@@ -54,6 +54,10 @@ class Settings:
     professional_registry: str = ""
     professional_contact: str = ""
     logo_path: str = ""
+    dark_mode: bool = False
+    font_size: int = 13                   # tamanho base da letra nas telas (px)
+    report_summary_page: bool = True      # página 2 do relatório: resumo em texto + Inicial × Anterior × Atual
+    prefill_stable: bool = True           # nova avaliação já vem com estatura, envergadura e diâmetros da anterior
     auto_backup: bool = True              # copia o banco ao fechar o programa
     backup_keep: int = 10                 # quantas cópias automáticas manter
 
@@ -65,6 +69,8 @@ class Settings:
             raise ValueError("Cor personalizada deve estar no formato #RRGGBB")
         if self.report_language not in ("pt", "en", "es"):
             raise ValueError("Idioma do relatório inválido")
+        if not isinstance(self.font_size, int) or isinstance(self.font_size, bool) or not 10 <= self.font_size <= 24:
+            raise ValueError("Tamanho da letra deve estar entre 10 e 24")
         if not isinstance(self.backup_keep, int) or isinstance(self.backup_keep, bool) or not 1 <= self.backup_keep <= 100:
             raise ValueError("Quantidade de backups deve estar entre 1 e 100")
         if not 0 < self.default_target_fat_pct < 100:
@@ -78,11 +84,32 @@ class Settings:
         return Path(self.backup_dir) if self.backup_dir else app_dir() / "Backups"
 
     # ---- tema --------------------------------------------------------------
+    def ui_colors(self) -> Dict[str, str]:
+        """Cores das telas (aceita modo escuro). O PDF usa sempre `colors()`, que é claro."""
+        c = self.colors()
+        c["surface"] = "#FFFFFF"
+        c["accent_text"] = c["accent"]
+        if self.dark_mode:
+            c.update(DARK_OVERRIDES)
+            c["accent_text"] = _lighten(c["accent"], 0.45)
+        return c
+
     def colors(self) -> Dict[str, str]:
         c = dict(PALETTES[self.theme])
         if self.custom_accent:
             c["accent"] = self.custom_accent
         return c
+
+
+DARK_OVERRIDES = {"background": "#1C1612", "surface": "#2A211B", "border": "#43362B", "text": "#F1E7DD",
+                  "muted": "#B5A494", "accent_soft": "#3B2B20", "sidebar": "#120D0A", "sidebar_active": "#33251C",
+                  "previous": "#6B5545"}
+
+
+def _lighten(hex_color: str, amount: float) -> str:
+    """Mistura a cor com branco (amount 0..1)."""
+    r, g, b = (int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
+    return "#{:02X}{:02X}{:02X}".format(*(round(v + (255 - v) * amount) for v in (r, g, b)))
 
 
 def settings_path() -> Path:

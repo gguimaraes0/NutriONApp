@@ -22,7 +22,9 @@ from .. import __version__
 from ..errorlog import log_exception  # noqa: F401  (usado pelo app.py)
 from ..importer import read_workbook
 from ..viewmodels import chart_series, comparison_table, longitudinal_table, patient_subtitle
-from .dialogs import AssessmentDialog, ImportDialog, PatientDialog
+from .dialogs import AssessmentDialog, ImportDialog, PatientDialog, TrashDialog
+from ..exporter import export_csv, export_xlsx
+from ..report.pdf import safe_filename
 
 
 def open_file(path: Path) -> None:
@@ -46,7 +48,7 @@ def make_table(headers: List[str], rows: List[List[str]], numeric_from: int = 1)
     t.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
     for c in range(1, len(headers)):
         t.horizontalHeader().setSectionResizeMode(c, QHeaderView.ResizeToContents)
-    t.verticalHeader().setDefaultSectionSize(28)
+    t.verticalHeader().setDefaultSectionSize(max(28, int(t.fontMetrics().height() * 2)))
     return t
 
 
@@ -83,7 +85,7 @@ class LineChart(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         w, h = self.width(), self.height()
         p.setPen(QPen(QColor(self.c["border"]), 1))
-        p.setBrush(QColor("#FFFFFF"))
+        p.setBrush(QColor(self.c["surface"]))
         p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 10, 10)
         p.setPen(QColor(self.c["text"]))
         f = QFont(); f.setBold(True); f.setPointSize(10); p.setFont(f)
@@ -113,7 +115,7 @@ class LineChart(QWidget):
         step = 1 if n <= 8 else 2 if n <= 16 else 3
         for i, v in enumerate(self.values):
             if v is not None:
-                p.setPen(QPen(QColor("#FFFFFF"), 1.5)); p.setBrush(accent)
+                p.setPen(QPen(QColor(self.c["surface"]), 1.5)); p.setBrush(accent)
                 p.drawEllipse(QPointF(xs[i], Y(v)), 4, 4)
                 if n <= 8:
                     p.setPen(QColor(self.c["text"]))
@@ -138,13 +140,16 @@ class PatientView(QWidget):
         self.btn_new = QPushButton("+ Nova avaliação"); self.btn_new.setObjectName("primary")
         self.btn_edit = QPushButton("Editar paciente")
         self.btn_archive = QPushButton("Arquivar")
+        self.btn_export = QPushButton("Exportar…"); self.btn_trash = QPushButton("Lixeira")
+        self.btn_export.clicked.connect(self.export_patient)
+        self.btn_trash.clicked.connect(self.open_trash)
         self.btn_new.clicked.connect(self.new_assessment)
         self.btn_edit.clicked.connect(self.edit_patient)
         self.btn_archive.clicked.connect(self.toggle_archive)
         head = QHBoxLayout()
         left = QVBoxLayout(); left.addWidget(self.title); left.addWidget(self.subtitle)
         head.addLayout(left, 1)
-        for b in (self.btn_edit, self.btn_archive, self.btn_new):
+        for b in (self.btn_export, self.btn_trash, self.btn_edit, self.btn_archive, self.btn_new):
             head.addWidget(b)
 
         # ---- aba Avaliações
@@ -276,7 +281,7 @@ class PatientView(QWidget):
         if not self.entries:
             return
         for i, (title, labels, values, nd) in enumerate(chart_series(self.entries)):
-            self.chart_grid.addWidget(LineChart(title, labels, values, nd, self.get_settings().colors()), i // 2, i % 2)
+            self.chart_grid.addWidget(LineChart(title, labels, values, nd, self.get_settings().ui_colors()), i // 2, i % 2)
         headers, rows = longitudinal_table(self.entries)
         t = make_table(headers, rows, numeric_from=2)
         t.setMinimumHeight(min(60 + 30 * len(rows), 420))
@@ -294,7 +299,8 @@ class PatientView(QWidget):
         s = self.get_settings()
         last = self.entries[-1].assessment if self.entries else None      # repete equação e meta da última avaliação
         d = AssessmentDialog(self.repo, self.patient, None, last.equation if last else s.default_equation,
-                             last.target_fat_pct if last else s.default_target_fat_pct, self)
+                             last.target_fat_pct if last else s.default_target_fat_pct, self,
+                             previous=last if s.prefill_stable else None)
         if d.exec():
             self.load(self.patient.id, d.assessment.id)
             self.changed.emit()
@@ -313,13 +319,36 @@ class PatientView(QWidget):
         e = self.current_entry()
         if e and QMessageBox.question(
                 self, "Excluir avaliação",
-                f"Excluir a Av.{e.number} de {fmt_date(e.assessment.date)}? Isso não pode ser desfeito.") == QMessageBox.Yes:
+                f"Excluir a Av.{e.number} de {fmt_date(e.assessment.date)}? Ela vai para a Lixeira.") == QMessageBox.Yes:
             self.repo.delete_assessment(e.assessment.id)
             self.load(self.patient.id)
             self.changed.emit()
+            QMessageBox.information(self, "Avaliação excluída", "A avaliação foi para a Lixeira "
+                                    "(botão no alto da tela) e pode ser recuperada por 60 dias.")
 
     def edit_patient(self):
         if PatientDialog(self.repo, self.patient, self).exec():
+            self.load(self.patient.id)
+            self.changed.emit()
+
+    def export_patient(self):
+        base = self.get_settings().resolved_reports_dir() / safe_filename(self.patient.name)
+        path, chosen = QFileDialog.getSaveFileName(self, "Exportar dados do paciente", str(base),
+                                                   "Excel (*.xlsx);;CSV (*.csv)")
+        if not path:
+            return
+        try:
+            out = export_csv(self.repo, path, self.patient.id) if "csv" in chosen.lower() or path.lower().endswith(".csv") \
+                else export_xlsx(self.repo, path if path.lower().endswith(".xlsx") else path + ".xlsx", self.patient.id)
+        except Exception as ex:
+            QMessageBox.critical(self, "Exportar", f"Não foi possível exportar:\n{ex}")
+            return
+        self.offer_open(out)
+
+    def open_trash(self):
+        d = TrashDialog(self.repo, self.patient, self)
+        d.exec()
+        if d.changed:
             self.load(self.patient.id)
             self.changed.emit()
 
@@ -462,6 +491,7 @@ class PatientsPage(QWidget):
 # ------------------------------------------------------------------ configurações
 class SettingsPage(QWidget):
     applied = Signal()
+    restored = Signal()          # dados substituídos por um backup: a lista de pacientes precisa recarregar
 
     def __init__(self, settings: Settings, conn: sqlite3.Connection):
         super().__init__()
@@ -479,8 +509,14 @@ class SettingsPage(QWidget):
         accent_row = QHBoxLayout()
         for w in (self.accent, pick, clear):
             accent_row.addWidget(w)
+        self.dark = QCheckBox("Modo escuro (o PDF continua claro)"); self.dark.setChecked(settings.dark_mode)
+        self.font = QComboBox()
+        for label, px in (("Pequena", 12), ("Normal", 13), ("Grande", 15), ("Muito grande", 17)):
+            self.font.addItem(label, px)
+        self.font.setCurrentIndex(max(0, self.font.findData(settings.font_size)))
         look = QGroupBox("Aparência"); f1 = QFormLayout(look)
         f1.addRow("Paleta", self.theme); f1.addRow("Cor de destaque", accent_row)
+        f1.addRow("Tamanho da letra", self.font); f1.addRow("", self.dark)
 
         # pastas
         self.reports = QLineEdit(settings.reports_dir); self.reports.setPlaceholderText(str(settings.resolved_reports_dir()))
@@ -493,7 +529,12 @@ class SettingsPage(QWidget):
         self.keep = QSpinBox(); self.keep.setRange(1, 100); self.keep.setValue(settings.backup_keep)
         self.keep.setSuffix(" cópias")
         bk = QPushButton("Fazer backup agora"); bk.clicked.connect(self.backup_now)
-        f2.addRow("", self.auto_backup); f2.addRow("Manter as últimas", self.keep); f2.addRow("", bk)
+        rs = QPushButton("Restaurar de um backup…"); rs.clicked.connect(self.restore_backup)
+        ex = QPushButton("Exportar todos os dados (Excel/CSV)…"); ex.clicked.connect(self.export_all)
+        btns = QHBoxLayout()
+        for b in (bk, rs, ex):
+            btns.addWidget(b)
+        f2.addRow("", self.auto_backup); f2.addRow("Manter as últimas", self.keep); f2.addRow("", btns)
 
         # cálculos
         self.equation = QComboBox()
@@ -502,7 +543,12 @@ class SettingsPage(QWidget):
         self.equation.setCurrentIndex(max(0, self.equation.findData(settings.default_equation)))
         self.target = QDoubleSpinBox(); self.target.setRange(1, 99); self.target.setDecimals(1); self.target.setSuffix(" %")
         self.target.setValue(settings.default_target_fat_pct)
+        self.summary = QCheckBox("Incluir página de resumo no relatório (texto + Inicial × Anterior × Atual)")
+        self.summary.setChecked(settings.report_summary_page)
+        self.prefill = QCheckBox("Nova avaliação já vem com estatura, envergadura e diâmetros da anterior")
+        self.prefill.setChecked(settings.prefill_stable)
         calc = QGroupBox("Padrões para a 1ª avaliação de cada paciente"); f3 = QFormLayout(calc)
+        f3.addRow("", self.summary); f3.addRow("", self.prefill)
         f3.addRow("Equação de % de gordura", self.equation); f3.addRow("Meta de gordura inicial", self.target)
         hint = QLabel("A meta é de cada avaliação: ao criar uma nova, ela começa com a da avaliação anterior do mesmo paciente e pode ser mudada.")
         hint.setObjectName("muted"); hint.setWordWrap(True); f3.addRow("", hint)
@@ -563,10 +609,52 @@ class SettingsPage(QWidget):
             return
         self.status.setText(f"Backup salvo em {dest}")
 
+    def restore_backup(self):
+        folder = Path(self.backups.text()) if self.backups.text() else self.settings.resolved_backup_dir()
+        path, _ = QFileDialog.getOpenFileName(self, "Escolher o backup a restaurar", str(folder), "Backups (*.db)")
+        if not path:
+            return
+        try:
+            services.validate_backup(Path(path))
+        except ValueError as ex:
+            QMessageBox.warning(self, "Restaurar backup", str(ex))
+            return
+        if QMessageBox.question(
+                self, "Restaurar backup",
+                "Isto SUBSTITUI todos os pacientes e avaliações atuais pelos do backup escolhido.\n\n"
+                "Uma cópia dos dados de agora será guardada antes, para o caso de você se arrepender.\n\nContinuar?"
+        ) != QMessageBox.Yes:
+            return
+        try:
+            safety = services.restore_database(self.conn, Path(path), folder)
+        except Exception as ex:
+            QMessageBox.critical(self, "Restaurar backup", f"Não foi possível restaurar:\n{ex}")
+            return
+        self.status.setText(f"Backup restaurado. Cópia dos dados anteriores: {safety}")
+        self.restored.emit()
+
+    def export_all(self):
+        base = self.settings.resolved_reports_dir() / "NutriHR-dados"
+        path, chosen = QFileDialog.getSaveFileName(self, "Exportar todos os dados", str(base), "Excel (*.xlsx);;CSV (*.csv)")
+        if not path:
+            return
+        from ..db import Repository
+        try:
+            repo = Repository(self.conn)
+            out = export_csv(repo, path) if "csv" in chosen.lower() or path.lower().endswith(".csv") \
+                else export_xlsx(repo, path if path.lower().endswith(".xlsx") else path + ".xlsx")
+        except Exception as ex:
+            QMessageBox.critical(self, "Exportar", f"Não foi possível exportar:\n{ex}")
+            return
+        self.status.setText(f"Dados exportados em {out}")
+        open_file(out.parent)
+
     def save(self):
         s = self.settings
         new = Settings(**{**s.__dict__, "theme": self.theme.currentData(), "custom_accent": self.accent.text().strip(),
                           "reports_dir": self.reports.text().strip(), "backup_dir": self.backups.text().strip(),
+                          "dark_mode": self.dark.isChecked(), "font_size": self.font.currentData(),
+                          "report_summary_page": self.summary.isChecked(), "prefill_stable": self.prefill.isChecked(),
                           "auto_backup": self.auto_backup.isChecked(), "backup_keep": self.keep.value(),
                           "default_equation": self.equation.currentData(),
                           "default_target_fat_pct": self.target.value(),

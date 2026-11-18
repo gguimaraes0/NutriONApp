@@ -45,15 +45,15 @@ class ExportTest(unittest.TestCase):
         self.ids = [self.repo.add_assessment(Assessment(self.p.id, d, G[k])).id for k, d in
                     (("g1_idade35", date(2025, 1, 10)), ("g2_idade0", date(2025, 3, 10)),
                      ("g3_idade35", date(2025, 5, 10)))]
-        self.s = Settings(professional_name="Fulano", reports_dir=str(self.dir))
+        self.s = Settings(professional_name="Fulano", reports_dir=str(self.dir), report_summary_page=False)
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def text(self, path):
+    def text(self, path, pages=1):
         r = PdfReader(str(path))
-        self.assertEqual(len(r.pages), 1)
-        return r.pages[0].extract_text()
+        self.assertEqual(len(r.pages), pages)
+        return "\n".join(pg.extract_text() for pg in r.pages)
 
     def test_report_with_previous_has_values(self):
         path = export_report(self.repo, self.s, self.ids[2])
@@ -110,6 +110,29 @@ class ExportTest(unittest.TestCase):
         t = self.text(export_report(self.repo, self.s, a.id))
         self.assertIn("Índice córmico", t)
         self.assertIn("robustez", t)
+
+    def test_summary_page_with_three_assessments(self):
+        self.s.report_summary_page = True
+        t = self.text(export_report(self.repo, self.s, self.ids[2]), pages=2)
+        self.assertIn("RESUMO DA EVOLUÇÃO", t)
+        self.assertIn("Desde a avaliação anterior (Av.2", t)
+        self.assertIn("Desde a primeira avaliação (Av.1", t)
+        self.assertIn("Inicial", t)
+        self.assertIn("-3,8", t)                         # 83,3 - 87,1 (inicial -> atual)
+
+    def test_summary_page_two_assessments_has_no_initial_column(self):
+        self.s.report_summary_page = True
+        t = self.text(export_report(self.repo, self.s, self.ids[1]), pages=2)
+        self.assertNotIn("Desde a primeira avaliação", t)
+        self.assertNotIn("Dif. inicial", t)
+
+    def test_first_assessment_never_has_summary_page(self):
+        self.s.report_summary_page = True
+        self.text(export_report(self.repo, self.s, self.ids[0]), pages=1)
+
+    def test_summary_can_be_turned_off(self):
+        self.s.report_summary_page = False
+        self.text(export_report(self.repo, self.s, self.ids[2]), pages=1)
 
     def test_longitudinal_two_pages_and_subset(self):
         r = PdfReader(str(export_longitudinal(self.repo, self.s, self.p.id)))

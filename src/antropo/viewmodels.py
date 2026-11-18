@@ -27,6 +27,9 @@ LABELS: Dict[str, str] = {k: f"{g}: {l}" if g in ("Dobras cutâneas",) else l
                           for g, items in MEASURE_GROUPS for k, l, _ in items}
 assert {k for _, items in MEASURE_GROUPS for k, _, _ in items} == set(MEASURE_KEYS)
 
+# medidas que quase nunca mudam entre consultas: a nova avaliação já vem com elas da anterior
+STABLE_KEYS = ("height", "sitting_height", "arm_span", "d_humerus", "d_wrist", "d_femur")
+
 # mínimo para calcular a prévia
 _REQUIRED_FOR_PREVIEW = ("mass", "height")
 
@@ -65,8 +68,9 @@ class AssessmentForm:
     """Estado do formulário de avaliação. A tela chama `set` a cada digitação e lê `status`/`preview`."""
 
     def __init__(self, patient: Patient, assessment: Optional[Assessment] = None, default_equation: str = "guedes",
-                 default_target: float = 20.0):
+                 default_target: float = 20.0, previous: Optional[Assessment] = None):
         self.patient = patient
+        self.prefilled: List[str] = []
         self.date: Optional[date] = assessment.date if assessment else date.today()
         self.equation = assessment.equation if assessment else default_equation
         self.target_fat_pct = assessment.target_fat_pct if assessment else default_target
@@ -75,6 +79,13 @@ class AssessmentForm:
         for k, vals in (assessment.measures if assessment else {}).items():
             for i, v in enumerate(vals[:3]):
                 self._text[k][i] = "" if v is None else f"{v:g}".replace(".", ",")
+        if previous is not None and assessment is None:           # nova avaliação: copia as medidas estáveis
+            for k in STABLE_KEYS:
+                vals = previous.measures.get(k)
+                if vals and any(v is not None for v in vals):
+                    for i, v in enumerate(vals[:3]):
+                        self._text[k][i] = "" if v is None else f"{v:g}".replace(".", ",")
+                    self.prefilled.append(LABELS[k])
 
     # ---- entrada
     def set(self, key: str, index: int, text: str) -> None:

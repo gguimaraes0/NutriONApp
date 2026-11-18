@@ -115,10 +115,10 @@ class AssessmentDialog(QDialog):
     """Digitação das medidas com erro técnico e aviso de 3ª medida em tempo real, e prévia dos resultados."""
 
     def __init__(self, repo: Repository, patient: Patient, assessment=None, default_equation="guedes",
-                 default_target=20.0, parent=None):
+                 default_target=20.0, parent=None, previous=None):
         super().__init__(parent)
         self.repo, self.patient, self.assessment = repo, patient, assessment
-        self.form = AssessmentForm(patient, assessment, default_equation, default_target)
+        self.form = AssessmentForm(patient, assessment, default_equation, default_target, previous)
         self.setWindowTitle(f"{'Editar' if assessment else 'Nova'} avaliação - {patient.name}")
         self.resize(1080, 720)
         self.edits: Dict[str, List[QLineEdit]] = {}
@@ -139,6 +139,10 @@ class AssessmentDialog(QDialog):
             col = QVBoxLayout(); lab = QLabel(text); lab.setObjectName("muted")
             col.addWidget(lab); col.addWidget(w); top.addLayout(col)
         top.addStretch(1)
+        self.copied = QLabel("")
+        if self.form.prefilled:
+            self.copied.setText("Copiado da avaliação anterior (confira se mudou): " + ", ".join(self.form.prefilled))
+            self.copied.setWordWrap(True); self.copied.setStyleSheet("color:#A66A00;")
 
         # ---- medidas
         inner = QWidget(); inner_lay = QVBoxLayout(inner)
@@ -186,7 +190,7 @@ class AssessmentDialog(QDialog):
 
         body = QHBoxLayout(); body.addWidget(scroll, 1); body.addWidget(card)
         lay = QVBoxLayout(self)
-        lay.addLayout(top); lay.addLayout(body, 1); lay.addWidget(self.notes); lay.addWidget(self.error)
+        lay.addLayout(top); lay.addWidget(self.copied); lay.addLayout(body, 1); lay.addWidget(self.notes); lay.addWidget(self.error)
         lay.addWidget(buttons)
         self.date.dateChanged.connect(self._header_changed)
         self.equation.currentIndexChanged.connect(self._header_changed)
@@ -315,3 +319,58 @@ class ImportDialog(QDialog):
         if problems:
             QMessageBox.warning(self, "Algumas avaliações não foram importadas", "\n".join(problems))
         self.accept()
+
+
+class TrashDialog(QDialog):
+    """Avaliações excluídas do paciente: dá para recuperar ou apagar de vez."""
+
+    def __init__(self, repo: Repository, patient: Patient, parent=None):
+        super().__init__(parent)
+        from PySide6.QtWidgets import QListWidget, QListWidgetItem, QPushButton
+        self.repo, self.patient, self.changed = repo, patient, False
+        self.setWindowTitle(f"Lixeira - {patient.name}")
+        self.resize(460, 360)
+        self.list = QListWidget()
+        self.info = QLabel("As avaliações aqui podem ser recuperadas. Itens com mais de 60 dias são apagados "
+                           "automaticamente.")
+        self.info.setWordWrap(True); self.info.setObjectName("muted")
+        self.btn_restore = QPushButton("Recuperar"); self.btn_restore.setObjectName("primary")
+        self.btn_purge = QPushButton("Apagar de vez"); self.btn_purge.setObjectName("danger")
+        close = QPushButton("Fechar")
+        self.btn_restore.clicked.connect(self._restore)
+        self.btn_purge.clicked.connect(self._purge)
+        close.clicked.connect(self.accept)
+        row = QHBoxLayout(); row.addWidget(self.btn_restore); row.addWidget(self.btn_purge); row.addStretch(1)
+        row.addWidget(close)
+        lay = QVBoxLayout(self); lay.addWidget(self.info); lay.addWidget(self.list, 1); lay.addLayout(row)
+        self._fill()
+
+    def _fill(self):
+        from PySide6.QtWidgets import QListWidgetItem
+        self.list.clear()
+        for a in self.repo.list_deleted_assessments(self.patient.id):
+            it = QListWidgetItem(f"Avaliação de {a.date.strftime('%d/%m/%Y')}   ({len(a.measures)} medidas)")
+            it.setData(Qt.UserRole, a.id)
+            self.list.addItem(it)
+        empty = self.list.count() == 0
+        self.btn_restore.setEnabled(not empty); self.btn_purge.setEnabled(not empty)
+        if empty:
+            self.info.setText("A lixeira está vazia.")
+
+    def _selected(self):
+        it = self.list.currentItem()
+        return it.data(Qt.UserRole) if it else None
+
+    def _restore(self):
+        aid = self._selected()
+        if aid is not None:
+            self.repo.restore_assessment(aid)
+            self.changed = True
+            self._fill()
+
+    def _purge(self):
+        aid = self._selected()
+        if aid is not None and QMessageBox.question(
+                self, "Apagar de vez", "Apagar esta avaliação definitivamente? Isso não pode ser desfeito.") == QMessageBox.Yes:
+            self.repo.purge_assessment(aid)
+            self._fill()

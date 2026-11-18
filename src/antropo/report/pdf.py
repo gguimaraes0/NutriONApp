@@ -362,7 +362,7 @@ def _footer(p: Painter, settings: Settings):
 
 # ---------------------------------------------------------------- API
 def build_report(path: Path | str, patient: Patient, current: HistoryEntry, previous: Optional[HistoryEntry],
-                 settings: Settings) -> Path:
+                 settings: Settings, initial: Optional[HistoryEntry] = None) -> Path:
     """Gera o PDF de uma avaliação comparada com `previous` (qualquer avaliação anterior; None na primeira)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -390,5 +390,9 @@ def build_report(path: Path | str, patient: Patient, current: HistoryEntry, prev
     _goal(p, top, cur)
     _footer(p, settings)
     c.showPage()
+    if settings.report_summary_page and previous is not None:      # página 2: resumo da evolução
+        from .summary import draw_summary_page
+        draw_summary_page(p, patient, current, previous, initial, settings)
+        c.showPage()
     c.save()
     return path

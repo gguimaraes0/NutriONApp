@@ -4,7 +4,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 MIGRATIONS = {
     1: """
@@ -37,6 +37,9 @@ MIGRATIONS = {
     CREATE INDEX idx_assessments_patient ON assessments(patient_id, date);
     CREATE INDEX idx_patients_name ON patients(name);
     """,
+    2: """
+    ALTER TABLE assessments ADD COLUMN deleted_at TEXT;      -- lixeira: preenchido = avaliação excluída
+    """,
 }
 
 
@@ -55,7 +58,7 @@ def migrate(conn: sqlite3.Connection) -> None:
     current = conn.execute("PRAGMA user_version").fetchone()[0]
     if current > SCHEMA_VERSION:
         raise RuntimeError(
-            f"O banco é de uma versão mais nova do programa (esquema {current}); atualize o Antropo.")
+            f"O banco é de uma versão mais nova do programa (esquema {current}); atualize o programa.")
     for version in range(current + 1, SCHEMA_VERSION + 1):
         conn.executescript(MIGRATIONS[version])
         conn.execute(f"PRAGMA user_version = {version}")

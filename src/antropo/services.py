@@ -54,11 +54,11 @@ BACKUP_PREFIX = "nutrihr-backup-"
 _BACKUP_PATTERNS = ("nutrihr-backup-*.db", "antropo-backup-*.db")
 
 
-def backup_database(conn: sqlite3.Connection, folder: Path) -> Path:
+def backup_database(conn: sqlite3.Connection, folder: Path, prefix: str = "") -> Path:
     """Cópia consistente do banco (mesmo com o programa aberto), com data e hora no nome."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    dest = folder / f"{BACKUP_PREFIX}{datetime.now():%Y%m%d-%H%M%S}.db"
+    dest = folder / f"{prefix or BACKUP_PREFIX}{datetime.now():%Y%m%d-%H%M%S}.db"
     target = sqlite3.connect(str(dest))
     try:
         conn.backup(target)
@@ -91,3 +91,50 @@ def auto_backup(conn: sqlite3.Connection, folder: Path, keep: int) -> Optional[P
         return dest
     except Exception:
         return None
+
+
+SAFETY_PREFIX = "nutrihr-antes-da-restauracao-"        # fora do rodízio: nunca é apagado sozinho
+
+
+def validate_backup(path: Path) -> None:
+    """Confere se o arquivo é um backup utilizável deste programa; levanta ValueError (em português) se não for."""
+    from .db.database import SCHEMA_VERSION
+    path = Path(path)
+    if not path.is_file():
+        raise ValueError("Arquivo não encontrado.")
+    try:
+        src = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+    except sqlite3.Error:
+        raise ValueError("Não foi possível abrir este arquivo.")
+    try:
+        try:
+            ok = src.execute("PRAGMA integrity_check").fetchone()[0]
+            tables = {r[0] for r in src.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            version = src.execute("PRAGMA user_version").fetchone()[0]
+        except sqlite3.DatabaseError:
+            raise ValueError("Este arquivo não é um backup válido.")
+        if ok != "ok":
+            raise ValueError("O arquivo de backup está danificado.")
+        if not {"patients", "assessments"} <= tables:
+            raise ValueError("Este arquivo não parece ser um backup do programa.")
+        if version > SCHEMA_VERSION:
+            raise ValueError("Este backup é de uma versão mais nova do programa. Atualize o programa e tente de novo.")
+    finally:
+        src.close()
+
+
+def restore_database(conn: sqlite3.Connection, backup_path: Path, safety_folder: Path) -> Path:
+    """Substitui TODOS os dados atuais pelos do backup. Antes, guarda uma cópia de segurança dos dados atuais
+    (devolvida) para que a restauração também possa ser desfeita."""
+    from .db.database import migrate
+    validate_backup(backup_path)
+    conn.commit()
+    safety = backup_database(conn, safety_folder, SAFETY_PREFIX)
+    src = sqlite3.connect(f"{Path(backup_path).resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        src.backup(conn)                       # copia por cima do banco aberto, sem precisar reiniciar
+    finally:
+        src.close()
+    conn.execute("PRAGMA foreign_keys = ON")
+    migrate(conn)                              # backup de versão anterior é atualizado
+    return safety

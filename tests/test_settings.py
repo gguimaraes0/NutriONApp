@@ -58,5 +58,32 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(st.Settings(reports_dir="/x/y").resolved_reports_dir(), Path("/x/y"))
 
 
+
+
+class DarkAndFontTest(unittest.TestCase):
+    def test_dark_ui_colors_but_pdf_stays_light(self):
+        s = st.Settings(dark_mode=True)
+        self.assertNotEqual(s.ui_colors()["background"], s.colors()["background"])
+        self.assertEqual(s.colors()["background"], st.Settings().colors()["background"])
+        self.assertEqual(s.colors().get("surface"), None)             # o PDF não recebe cores escuras
+        self.assertEqual(st.Settings().ui_colors()["surface"], "#FFFFFF")
+        self.assertNotEqual(s.ui_colors()["accent_text"], s.ui_colors()["accent"])   # mais clara no escuro
+
+    def test_font_size_validation(self):
+        st.Settings(font_size=17).validate()
+        for bad in (9, 25, True, "13"):
+            with self.assertRaises(ValueError):
+                st.Settings(font_size=bad).validate()
+
+    def test_stylesheet_has_no_leftover_placeholders(self):
+        from antropo.ui.theme import stylesheet
+        for dark in (False, True):
+            s = st.Settings(dark_mode=dark)
+            css = stylesheet(s.ui_colors(), 15)
+            self.assertNotIn("{c[", css)
+            self.assertIn("font-size: 15px", css)
+            self.assertEqual(css.count("{") , css.count("}"))
+
+
 if __name__ == "__main__":
     unittest.main()

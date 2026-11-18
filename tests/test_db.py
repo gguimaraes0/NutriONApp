@@ -145,3 +145,82 @@ class ServicesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TrashAndRestoreTest(unittest.TestCase):
+    def setUp(self):
+        from antropo.db import Repository, connect
+        self.conn = connect(":memory:")
+        self.repo = Repository(self.conn)
+        self.p = self.repo.add_patient(Patient("Ana", "F", date(1990, 1, 1)))
+        self.a1 = self.repo.add_assessment(Assessment(self.p.id, date(2025, 1, 1), {"mass": [60, 60]}))
+        self.a2 = self.repo.add_assessment(Assessment(self.p.id, date(2025, 2, 1), {"mass": [59, 59]}))
+
+    def test_delete_goes_to_trash_and_restores(self):
+        self.repo.delete_assessment(self.a1.id)
+        self.assertEqual([a.id for a in self.repo.list_assessments(self.p.id)], [self.a2.id])
+        self.assertIsNone(self.repo.get_assessment(self.a1.id))
+        self.assertEqual([a.id for a in self.repo.list_deleted_assessments(self.p.id)], [self.a1.id])
+        self.repo.restore_assessment(self.a1.id)
+        self.assertEqual(len(self.repo.list_assessments(self.p.id)), 2)
+        self.assertEqual(self.repo.list_deleted_assessments(self.p.id), [])
+
+    def test_purge_only_deleted(self):
+        self.repo.purge_assessment(self.a1.id)                       # não está na lixeira: nada acontece
+        self.assertIsNotNone(self.repo.get_assessment(self.a1.id))
+        self.repo.delete_assessment(self.a1.id)
+        self.repo.purge_assessment(self.a1.id)
+        self.assertIsNone(self.repo.get_assessment(self.a1.id, include_deleted=True))
+
+    def test_purge_old_trash(self):
+        self.repo.delete_assessment(self.a1.id)
+        self.conn.execute("UPDATE assessments SET deleted_at=datetime('now','-90 days') WHERE id=?", (self.a1.id,))
+        self.repo.delete_assessment(self.a2.id)
+        self.assertEqual(self.repo.purge_trash_older_than(60), 1)
+        self.assertIsNone(self.repo.get_assessment(self.a1.id, include_deleted=True))
+        self.assertIsNotNone(self.repo.get_assessment(self.a2.id, include_deleted=True))
+
+    def test_migrates_v1_database(self):
+        import sqlite3
+        from antropo.db.database import MIGRATIONS, migrate
+        c = sqlite3.connect(":memory:"); c.row_factory = sqlite3.Row
+        c.executescript(MIGRATIONS[1]); c.execute("PRAGMA user_version = 1")
+        c.execute("INSERT INTO patients(name,sex,birth_date) VALUES ('X','M','1990-01-01')")
+        c.execute("INSERT INTO assessments(patient_id,date,measures) VALUES (1,'2025-01-01','{}')")
+        migrate(c)
+        self.assertEqual(c.execute("SELECT deleted_at FROM assessments").fetchone()[0], None)
+
+    def test_restore_database(self):
+        import tempfile
+        from pathlib import Path
+        from antropo import services
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            bk = services.backup_database(self.conn, d / "bk")
+            self.repo.add_patient(Patient("Depois do backup", "M", date(1980, 1, 1)))
+            self.assertEqual(len(self.repo.list_patients()), 2)
+            safety = services.restore_database(self.conn, bk, d / "seg")
+            self.assertEqual([p.name for p in self.repo.list_patients()], ["Ana"])
+            self.assertTrue(safety.exists() and safety.name.startswith(services.SAFETY_PREFIX))
+            self.repo.add_patient(Patient("Novo", "M", date(1980, 1, 1)))          # conexão continua utilizável
+            self.assertEqual(len(self.repo.list_patients()), 2)
+
+    def test_validate_backup_rejects_bad_files(self):
+        import sqlite3, tempfile
+        from pathlib import Path
+        from antropo import services
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            with self.assertRaises(ValueError):
+                services.validate_backup(d / "nao-existe.db")
+            txt = d / "lixo.db"; txt.write_text("isso não é um banco")
+            with self.assertRaises(ValueError):
+                services.validate_backup(txt)
+            other = d / "outro.db"; c = sqlite3.connect(other); c.execute("create table x(a)"); c.commit(); c.close()
+            with self.assertRaises(ValueError):
+                services.validate_backup(other)
+            newer = d / "novo.db"; c = sqlite3.connect(newer)
+            c.executescript("create table patients(id); create table assessments(id); pragma user_version = 99;")
+            c.close()
+            with self.assertRaises(ValueError):
+                services.validate_backup(newer)

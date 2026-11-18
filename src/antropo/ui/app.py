@@ -28,6 +28,7 @@ class MainWindow(QMainWindow):
         self.patients = PatientsPage(repo, lambda: self.settings)
         self.config = SettingsPage(settings, conn)
         self.config.applied.connect(self.apply_theme)
+        self.config.restored.connect(self.after_restore)
         group = QButtonGroup(self)
         for i, (text, page) in enumerate((("Pacientes", self.patients), ("Configurações", self.config))):
             b = QPushButton(text); b.setObjectName("nav"); b.setCheckable(True); b.setChecked(i == 0)
@@ -49,8 +50,18 @@ class MainWindow(QMainWindow):
             services.auto_backup(self.conn, self.settings.resolved_backup_dir(), self.settings.backup_keep)
         super().closeEvent(event)
 
+    def after_restore(self):
+        view = self.patients.view
+        view.patient = None
+        self.patients.stack.setCurrentIndex(0)
+        self.patients.refresh()
+
     def apply_theme(self):
-        QApplication.instance().setStyleSheet(stylesheet(self.settings.colors()))
+        QApplication.instance().setStyleSheet(stylesheet(self.settings.ui_colors(), self.settings.font_size))
+        view = self.patients.view                      # refaz os gráficos com as novas cores
+        if view.patient is not None:
+            e = view.current_entry()
+            view.load(view.patient.id, e.assessment.id if e else None)
 
 
 _in_hook = False
@@ -89,7 +100,12 @@ def main() -> int:
     except Exception as e:
         QMessageBox.critical(None, "NutriHR", f"Não foi possível abrir o banco de dados:\n{e}")
         return 1
-    win = MainWindow(Repository(conn), settings, conn)
+    repo = Repository(conn)
+    try:
+        repo.purge_trash_older_than(60)               # esvazia da lixeira o que passou de 60 dias
+    except Exception:
+        pass
+    win = MainWindow(repo, settings, conn)
     win.show()
     return app.exec()
 

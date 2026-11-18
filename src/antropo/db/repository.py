@@ -151,16 +151,39 @@ class Repository:
                           (a.date.isoformat(), a.equation, a.target_fat_pct, json.dumps(a.measures), a.notes, a.id))
         self.conn.commit()
 
-    def get_assessment(self, assessment_id: int) -> Optional[Assessment]:
-        row = self.conn.execute("SELECT * FROM assessments WHERE id=?", (assessment_id,)).fetchone()
+    def get_assessment(self, assessment_id: int, include_deleted: bool = False) -> Optional[Assessment]:
+        sql = "SELECT * FROM assessments WHERE id=?" + ("" if include_deleted else " AND deleted_at IS NULL")
+        row = self.conn.execute(sql, (assessment_id,)).fetchone()
         return self._assessment(row) if row else None
 
     def list_assessments(self, patient_id: int) -> List[Assessment]:
         """Em ordem cronológica (a 1ª da lista é a Av.1)."""
-        rows = self.conn.execute("SELECT * FROM assessments WHERE patient_id=? ORDER BY date, id",
+        rows = self.conn.execute("SELECT * FROM assessments WHERE patient_id=? AND deleted_at IS NULL ORDER BY date, id",
                                  (patient_id,)).fetchall()
         return [self._assessment(r) for r in rows]
 
     def delete_assessment(self, assessment_id: int) -> None:
-        self.conn.execute("DELETE FROM assessments WHERE id=?", (assessment_id,))
+        """Vai para a lixeira (pode ser recuperada); `purge_assessment` apaga de vez."""
+        self.conn.execute("UPDATE assessments SET deleted_at=datetime('now') WHERE id=? AND deleted_at IS NULL",
+                          (assessment_id,))
         self.conn.commit()
+
+    def list_deleted_assessments(self, patient_id: int) -> List[Assessment]:
+        rows = self.conn.execute("SELECT * FROM assessments WHERE patient_id=? AND deleted_at IS NOT NULL "
+                                 "ORDER BY deleted_at DESC, id DESC", (patient_id,)).fetchall()
+        return [self._assessment(r) for r in rows]
+
+    def restore_assessment(self, assessment_id: int) -> None:
+        self.conn.execute("UPDATE assessments SET deleted_at=NULL WHERE id=?", (assessment_id,))
+        self.conn.commit()
+
+    def purge_assessment(self, assessment_id: int) -> None:
+        """Apaga de vez uma avaliação que já está na lixeira."""
+        self.conn.execute("DELETE FROM assessments WHERE id=? AND deleted_at IS NOT NULL", (assessment_id,))
+        self.conn.commit()
+
+    def purge_trash_older_than(self, days: int = 60) -> int:
+        cur = self.conn.execute("DELETE FROM assessments WHERE deleted_at IS NOT NULL "
+                                "AND deleted_at < datetime('now', ?)", (f"-{int(days)} days",))
+        self.conn.commit()
+        return cur.rowcount

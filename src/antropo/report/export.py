@@ -41,7 +41,9 @@ def export_report(repo: Repository, settings: Settings, assessment_id: int,
         previous = entries[i - 1] if i > 0 else None
     folder = Path(folder) if folder else settings.resolved_reports_dir()
     folder.mkdir(parents=True, exist_ok=True)
-    return build_report(_free_path(folder, default_filename(patient, current)), patient, current, previous, settings)
+    initial = entries[0] if entries[0] is not current else None
+    return build_report(_free_path(folder, default_filename(patient, current)), patient, current, previous, settings,
+                        initial)
 
 
 def export_longitudinal(repo: Repository, settings: Settings, patient_id: int,

@@ -166,7 +166,7 @@ class PatientView(QWidget):
         for k in self.kpis:
             kp.addWidget(k)
         self.table_holder = QVBoxLayout()
-        self.btn_pdf = QPushButton("Gerar relatório PDF"); self.btn_pdf.setObjectName("primary")
+        self.btn_pdf = QPushButton("Relatório técnico"); self.btn_pdf.setToolTip("PDF completo, para o profissional"); self.btn_pdf.setObjectName("primary")
         self.btn_pdf_pac = QPushButton("Relatório do paciente"); self.btn_pdf_pac.setToolTip("PDF simples e visual para entregar ao paciente")
         self.btn_pdf_pac.clicked.connect(lambda: self.make_pdf(patient_version=True))
         self.btn_edit_av = QPushButton("Editar avaliação")

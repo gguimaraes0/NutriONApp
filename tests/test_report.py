@@ -170,14 +170,16 @@ class PatientReportTest(ExportTest):
     def test_patient_report_values_and_plain_language(self):
         path = export_patient_report(self.repo, self.s, self.ids[2])
         self.assertIn("paciente", path.name)
-        t = self.text(path)
+        t = self.text(path, pages=2)
+        self.assertIn("SUAS MEDIDAS", t)
+        self.assertIn("Cintura", t)
         for expected in ("Gustavo G.", "83,3", "Gordura corporal", "Sua meta", "Em resumo", "Fulano"):
             self.assertIn(expected, t)
         for jargon in ("Endomorfia", "Mesomorfia", "escore-z", "Escore", "dobras", "Dobras", "somatotipo"):
             self.assertNotIn(jargon, t)
 
     def test_patient_report_first_assessment(self):
-        t = self.text(export_patient_report(self.repo, self.s, self.ids[0]))
+        t = self.text(export_patient_report(self.repo, self.s, self.ids[0]), pages=2)
         self.assertIn("primeira avaliação", t)
         self.assertIn("ponto de partida", t)
 

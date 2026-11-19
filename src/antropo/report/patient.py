@@ -336,6 +336,106 @@ def _footer(p: Painter, settings: Settings) -> None:
           CW, 6.5, color="muted")
 
 
+# ---------------------------------------------------------------- página 2: o corpo com as medidas
+def _mirror(right: List[Tuple[float, float]]) -> List[Tuple[float, float]]:
+    return right + [(-x, y) for x, y in reversed(right)]
+
+
+_BODY_RIGHT = [(0.018, 0.895), (0.022, 0.862), (0.105, 0.842), (0.118, 0.80), (0.095, 0.76), (0.085, 0.66),
+               (0.074, 0.60), (0.092, 0.53), (0.100, 0.48), (0.096, 0.40), (0.085, 0.30), (0.076, 0.22),
+               (0.062, 0.12), (0.050, 0.045), (0.068, 0.012), (0.016, 0.012), (0.020, 0.05), (0.026, 0.12),
+               (0.030, 0.24), (0.028, 0.33), (0.022, 0.44), (0.0, 0.47)]
+_ARM_RIGHT = [(0.112, 0.838), (0.150, 0.822), (0.186, 0.68), (0.202, 0.56), (0.208, 0.50), (0.186, 0.494),
+              (0.170, 0.55), (0.150, 0.66), (0.120, 0.76), (0.104, 0.78)]
+
+
+def _smooth(pts: List[Tuple[float, float]], rounds: int = 2) -> List[Tuple[float, float]]:
+    for _ in range(rounds):
+        out = []
+        for i in range(len(pts)):
+            a, b = pts[i], pts[(i + 1) % len(pts)]
+            out += [(0.75 * a[0] + 0.25 * b[0], 0.75 * a[1] + 0.25 * b[1]),
+                    (0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1])]
+        pts = out
+    return pts
+
+
+def circumferences(cur: Results, prev: Optional[Results]):
+    """(rótulo, atual, anterior, bom_se) das medidas em centímetros que aparecem no desenho do corpo."""
+    spec = (("Braço", "arm_relaxed", None), ("Cintura", "waist", "down"), ("Quadril", "hip", "down"),
+            ("Coxa", "thigh", None), ("Panturrilha", "calf", None))
+    out = {}
+    for label, key, good in spec:
+        v = cur.measures[key].final
+        if v is not None:
+            out[key] = (label, v, None if prev is None else prev.measures[key].final, good)
+    return out
+
+
+def _body_page(p: Painter, patient: Patient, current: HistoryEntry, cur: Results, prev: Optional[Results],
+               settings: Settings) -> None:
+    c = p.c
+    top = H - M
+    p.text(M, top - 8, "SUAS MEDIDAS", 7.5, True, "accent")
+    p.fit(M, top - 32, patient.name, CW - 150, 22, True)
+    p.text(M, top - 47, f"Circunferências medidas em {fmt_date(current.assessment.date)}", 8, False, "muted")
+    p.hline(M, W - M, top - 56, "accent", 2)
+    hf = 500.0
+    y0 = M + 58
+    cx = W / 2
+    pt = lambda u, v: (cx + u * hf, y0 + v * hf)
+
+    def poly(points, fill, stroke):
+        path = c.beginPath()
+        sm = _smooth(points)
+        path.moveTo(*pt(*sm[0]))
+        for u, v in sm[1:]:
+            path.lineTo(*pt(u, v))
+        path.close()
+        c.setFillColor(fill); c.setStrokeColor(stroke); c.setLineWidth(1.2)
+        c.drawPath(path, fill=1, stroke=1)
+
+    for pts in (_mirror(_ARM_RIGHT[:]), ):
+        pass
+    poly(_ARM_RIGHT, p.col["accent_soft"], p.col["muted"])
+    poly([(-u, v) for u, v in _ARM_RIGHT], p.col["accent_soft"], p.col["muted"])
+    poly(_mirror(_BODY_RIGHT), p.col["accent_soft"], p.col["muted"])
+    c.setFillColor(p.col["accent_soft"]); c.setStrokeColor(p.col["muted"]); c.setLineWidth(1.2)
+    hx, hy = pt(0, 0.935)
+    c.circle(hx, hy, 0.046 * hf, fill=1, stroke=1)
+
+    data = circumferences(cur, prev)
+    # chave: (lado, altura no corpo, x do ponto no corpo)
+    place = {"arm_relaxed": ("R", 0.700, 0.166), "waist": ("L", 0.600, -0.074), "hip": ("R", 0.515, 0.098),
+             "thigh": ("L", 0.380, -0.088), "calf": ("R", 0.200, 0.074)}
+    bw, bh = 150.0, 62.0
+    for key, (label, now, before, good) in data.items():
+        side, v, u = place[key]
+        ax, ay = pt(u, v)
+        bx = M + 6 if side == "L" else W - M - 6 - bw
+        by = ay
+        ex = bx + bw if side == "L" else bx
+        c.setStrokeColor(p.col["muted"]); c.setLineWidth(0.8); c.setDash(2, 2)
+        c.line(ax, ay, ex, ay); c.setDash()
+        c.setFillColor(p.col["accent"]); c.circle(ax, ay, 3.2, fill=1, stroke=0)
+        p.card(bx, by + bh / 2, bw, bh)
+        p.text(bx + 12, by + bh / 2 - 17, label, 8.5, True, "muted")
+        p.text(bx + 12, by + bh / 2 - 38, f"{fmt(now)} cm", 16, True)
+        if before is not None:
+            d = now - before
+            if abs(d) < 0.5:
+                _arrow(c, bx + 17, by + bh / 2 - 53, 4, None, GREY)
+                p.text(bx + 28, by + bh / 2 - 56, "igual à última vez", 7.5, False, "muted")
+            else:
+                colr = p.col["accent"] if good is None else (GREEN if (d < 0) == (good == "down") else AMBER)
+                _arrow(c, bx + 17, by + bh / 2 - 53, 4.5, d > 0, colr)
+                p.text(bx + 28, by + bh / 2 - 56, f"{_signed(d)} cm desde a última", 7.5, True, colr)
+        else:
+            p.text(bx + 12, by + bh / 2 - 56, "ponto de partida", 7.5, False, "muted")
+    p.text(cx, y0 - 16, "Medidas de circunferência em centímetros (cm).", 7.5, False, "muted", "c")
+    _footer(p, settings)
+
+
 # ---------------------------------------------------------------- API
 def build_patient_report(path: Path | str, patient: Patient, current: HistoryEntry, previous: Optional[HistoryEntry],
                          settings: Settings, history: Optional[Sequence[HistoryEntry]] = None) -> Path:
@@ -362,5 +462,8 @@ def build_patient_report(path: Path | str, patient: Patient, current: HistoryEnt
     _messages_card(p, top, friendly_messages(cur, prev))
     _footer(p, settings)
     c.showPage()
+    if len(circumferences(cur, prev)) >= 3:                 # página 2: o corpo com as medidas
+        _body_page(p, patient, current, cur, prev, settings)
+        c.showPage()
     c.save()
     return path

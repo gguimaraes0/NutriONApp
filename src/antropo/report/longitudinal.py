@@ -141,23 +141,9 @@ def _soma_path(p: Painter, x, top, w, h, entries: Sequence[HistoryEntry]):
     bx, bw = x + 12, w - 24
     bh = h - 34 - 10
     by = top - 26 - bh
-    xmin, xmax, ymin, ymax = -8.0, 8.0, -8.0, 16.0
-    sx, sy = bw / (xmax - xmin), bh / (ymax - ymin)
-    X = lambda v: bx + (min(max(v, xmin), xmax) - xmin) * sx
-    Y = lambda v: by + (min(max(v, ymin), ymax) - ymin) * sy
+    from .somatochart import draw_frame
     c = p.c
-    c.setFillColor(p.col["accent_soft"]); c.setStrokeColor(p.col["border"]); c.setLineWidth(0.6)
-    c.rect(bx, by, bw, bh, fill=1, stroke=1)
-    c.setLineWidth(0.4)
-    for gx in range(-8, 9, 4):
-        c.line(X(gx), by, X(gx), by + bh)
-    for gy in range(-8, 17, 4):
-        c.line(bx, Y(gy), bx + bw, Y(gy))
-    c.setStrokeColor(p.col["muted"]); c.setLineWidth(0.7); c.setDash(3, 3)
-    c.line(X(0), by, X(0), by + bh); c.line(bx, Y(0), bx + bw, Y(0)); c.setDash()
-    p.text(bx + 4, by + 4, "Endomorfia", 6.5, True, "muted")
-    p.text(bx + bw - 4, by + 4, "Ectomorfia", 6.5, True, "muted", "r")
-    p.text(bx + bw / 2 + 5, by + bh - 9, "Mesomorfia", 6.5, True, "muted")
+    X, Y = draw_frame(p, bx, by, bw, bh)
     pts = [(e.number, e.results.soma_x, e.results.soma_y) for e in entries
            if e.results.soma_x is not None and e.results.soma_y is not None]
     c.setStrokeColor(p.col["muted"]); c.setLineWidth(0.8)

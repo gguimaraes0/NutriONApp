@@ -9,7 +9,8 @@ from pypdf import PdfReader
 from antropo.db import Assessment, Patient, Repository, connect
 from antropo.report import safe_filename
 from antropo.calc import references
-from antropo.report.export import export_longitudinal, export_report
+from antropo.report.export import export_longitudinal, export_patient_report, export_report
+from antropo.report import patient as pat, somatochart
 from antropo.report.pdf import fmt, fmt_diff
 from antropo.settings import Settings
 
@@ -161,6 +162,39 @@ class ClassificationTest(unittest.TestCase):
         self.assertEqual(references.arm_span_class(100), "equal")
         self.assertEqual(references.arm_span_class(99.9), "smaller")
         self.assertIsNone(references.arm_span_class(None))
+
+
+class PatientReportTest(ExportTest):
+    """Relatório para o paciente: visual, simples e sem termos técnicos."""
+
+    def test_patient_report_values_and_plain_language(self):
+        path = export_patient_report(self.repo, self.s, self.ids[2])
+        self.assertIn("paciente", path.name)
+        t = self.text(path)
+        for expected in ("Gustavo G.", "83,3", "Gordura corporal", "Sua meta", "Em resumo", "Fulano"):
+            self.assertIn(expected, t)
+        for jargon in ("Endomorfia", "Mesomorfia", "escore-z", "Escore", "dobras", "Dobras", "somatotipo"):
+            self.assertNotIn(jargon, t)
+
+    def test_patient_report_first_assessment(self):
+        t = self.text(export_patient_report(self.repo, self.s, self.ids[0]))
+        self.assertIn("primeira avaliação", t)
+        self.assertIn("ponto de partida", t)
+
+    def test_messages_are_short_and_positive(self):
+        from antropo.services import history
+        h = history(self.repo, self.p.id)
+        msgs = pat.friendly_messages(h[2].results, h[1].results)
+        self.assertTrue(1 <= len(msgs) <= 4)
+        self.assertIn("1,0 kg de gordura", msgs[0])
+        self.assertEqual(len(pat.friendly_messages(h[0].results, None)) >= 1, True)
+
+    def test_somatochart_outline_is_closed_curve_inside_axes(self):
+        pts = somatochart.outline_points()
+        self.assertGreater(len(pts), 60)
+        for x, y in pts:
+            self.assertTrue(somatochart.XMIN <= x <= somatochart.XMAX and somatochart.YMIN <= y <= somatochart.YMAX)
+        self.assertGreater(max(y for _, y in pts), 14)          # topo = mesomorfia
 
 
 if __name__ == "__main__":

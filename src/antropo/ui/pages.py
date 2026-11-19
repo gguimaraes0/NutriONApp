@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 from .. import services, settings as settings_mod
 from ..calc import EQUATIONS, LABELS
 from ..db import Patient, Repository
-from ..report import export_longitudinal, export_report
+from ..report import export_longitudinal, export_patient_report, export_report
 from ..report.pdf import fmt, fmt_date
 from ..settings import PALETTES, Settings
 from .. import __version__
@@ -167,6 +167,8 @@ class PatientView(QWidget):
             kp.addWidget(k)
         self.table_holder = QVBoxLayout()
         self.btn_pdf = QPushButton("Gerar relatório PDF"); self.btn_pdf.setObjectName("primary")
+        self.btn_pdf_pac = QPushButton("Relatório do paciente"); self.btn_pdf_pac.setToolTip("PDF simples e visual para entregar ao paciente")
+        self.btn_pdf_pac.clicked.connect(lambda: self.make_pdf(patient_version=True))
         self.btn_edit_av = QPushButton("Editar avaliação")
         self.btn_del_av = QPushButton("Excluir"); self.btn_del_av.setObjectName("danger")
         self.btn_pdf.clicked.connect(self.make_pdf)
@@ -175,7 +177,7 @@ class PatientView(QWidget):
         bar = QHBoxLayout()
         lab = QLabel("Comparar com:"); lab.setObjectName("muted")
         bar.addWidget(lab); bar.addWidget(self.compare, 1)
-        bar.addWidget(self.btn_edit_av); bar.addWidget(self.btn_del_av); bar.addWidget(self.btn_pdf)
+        bar.addWidget(self.btn_edit_av); bar.addWidget(self.btn_del_av); bar.addWidget(self.btn_pdf_pac); bar.addWidget(self.btn_pdf)
         right = QVBoxLayout(); right.addLayout(bar); right.addLayout(kp); right.addLayout(self.table_holder, 1)
         self.dash = QWidget(); dl = QHBoxLayout(self.dash); dl.setContentsMargins(0, 8, 0, 0)
         dl.addWidget(self.av_list); dl.addLayout(right, 1)
@@ -374,14 +376,14 @@ class PatientView(QWidget):
         self.load(self.patient.id)
         self.changed.emit()
 
-    def make_pdf(self):
+    def make_pdf(self, *_, patient_version: bool = False):
         e = self.current_entry()
         if e is None:
             return
         prev = self.base_entry(e)
         try:
-            path = export_report(self.repo, self.get_settings(), e.assessment.id,
-                                 prev.assessment.id if prev else None)
+            fn = export_patient_report if patient_version else export_report
+            path = fn(self.repo, self.get_settings(), e.assessment.id, prev.assessment.id if prev else None)
         except Exception as ex:                       # mostra o motivo em vez de fechar o programa
             QMessageBox.critical(self, "Não foi possível gerar o relatório", str(ex))
             return

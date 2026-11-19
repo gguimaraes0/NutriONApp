@@ -26,6 +26,14 @@ def from_qdate(q: QDate) -> date:
     return date(q.year(), q.month(), q.day())
 
 
+CALENDAR_TEXT = "#2A1D16"          # cor dos dias do calendário; o tema atualiza (claro/escuro)
+
+
+def set_calendar_text(color: str) -> None:
+    global CALENDAR_TEXT
+    CALENDAR_TEXT = color
+
+
 def make_date_edit(d: Optional[date]) -> QDateEdit:
     e = QDateEdit()
     e.setCalendarPopup(True)
@@ -33,9 +41,10 @@ def make_date_edit(d: Optional[date]) -> QDateEdit:
     e.setDate(to_qdate(d or date.today()))
     cal = e.calendarWidget()                       # fins de semana em vermelho ficavam ilegíveis no fundo escuro
     plain = QTextCharFormat()
-    plain.setForeground(QColor("#2A1D16"))
+    plain.setForeground(QColor(CALENDAR_TEXT))
     for day in (Qt.Monday, Qt.Tuesday, Qt.Wednesday, Qt.Thursday, Qt.Friday, Qt.Saturday, Qt.Sunday):
         cal.setWeekdayTextFormat(day, plain)
+    cal.setHeaderTextFormat(plain)
     return e
 
 

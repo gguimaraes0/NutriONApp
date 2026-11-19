@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, 
 from .. import __version__, services, settings as settings_mod
 from ..errorlog import log_exception
 from ..db import Repository, connect
+from . import dialogs
 from .pages import PatientsPage, SettingsPage
 from .theme import stylesheet
 
@@ -60,6 +61,7 @@ class MainWindow(QMainWindow):
         self.patients.refresh()
 
     def apply_theme(self):
+        dialogs.set_calendar_text(self.settings.ui_colors()["text"])
         QApplication.instance().setStyleSheet(stylesheet(self.settings.ui_colors(), self.settings.font_size, ASSETS))
         self.patients.refresh(keep=True)               # refaz a lista e os gráficos com as novas cores
         view = self.patients.view

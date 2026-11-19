@@ -53,7 +53,7 @@ QCalendarWidget QToolButton:hover {{ background: {c['sidebar_active']}; }}
 QCalendarWidget QSpinBox {{ background: {c['surface']}; color: {c['text']}; border: 1px solid {c['border']}; }}
 QCalendarWidget QAbstractItemView:enabled {{ background: {c['surface']}; color: {c['text']};
     selection-background-color: {c['accent']}; selection-color: #FFFFFF; }}
-QCalendarWidget QAbstractItemView:disabled {{ color: {c['previous']}; }}
+QCalendarWidget QAbstractItemView:disabled {{ color: {c['muted']}; }}
 
 QCheckBox {{ spacing: 8px; }}
 QCheckBox::indicator, QTableView::indicator, QListView::indicator {{
@@ -82,4 +82,6 @@ QScrollBar:horizontal {{ background: transparent; height: 12px; margin: 2px; }}
 QScrollBar::handle:horizontal {{ background: {c['previous']}; border-radius: 4px; min-width: 30px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+QSplitter::handle {{ background: transparent; width: 10px; }}
+QScrollArea {{ border: none; }}
 """

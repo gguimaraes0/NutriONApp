@@ -248,23 +248,9 @@ def _muscle_card(p, x, top, w, h, patient, prev, cur):
 def _somatochart(p: Painter, x, y, w, h, prev: Optional[Results], cur: Results):
     """Somatocarta: X = ectomorfia - endomorfia, Y = 2 * mesomorfia - (endomorfia + ectomorfia).
     Eixos de -8 a 8 (X) e de -8 a 16 (Y), como na carta de Heath & Carter."""
+    from .somatochart import draw_frame
     c = p.c
-    xmin, xmax, ymin, ymax = -8.0, 8.0, -8.0, 16.0
-    sx, sy = w / (xmax - xmin), h / (ymax - ymin)
-    X = lambda v: x + (min(max(v, xmin), xmax) - xmin) * sx
-    Y = lambda v: y + (min(max(v, ymin), ymax) - ymin) * sy
-    c.setFillColor(p.col["accent_soft"]); c.setStrokeColor(p.col["border"]); c.setLineWidth(0.6)
-    c.rect(x, y, w, h, fill=1, stroke=1)
-    c.setStrokeColor(p.col["border"]); c.setLineWidth(0.4)
-    for gx in range(-8, 9, 4):
-        c.line(X(gx), y, X(gx), y + h)
-    for gy in range(-8, 17, 4):
-        c.line(x, Y(gy), x + w, Y(gy))
-    c.setStrokeColor(p.col["muted"]); c.setLineWidth(0.7); c.setDash(3, 3)
-    c.line(X(0), y, X(0), y + h); c.line(x, Y(0), x + w, Y(0)); c.setDash()
-    p.text(x + 4, y + 4, "Endomorfia", 6.5, True, "muted")
-    p.text(x + w - 4, y + 4, "Ectomorfia", 6.5, True, "muted", "r")
-    p.text(x + w / 2 + 5, y + h - 9, "Mesomorfia", 6.5, True, "muted")
+    X, Y = draw_frame(p, x, y, w, h)
     pts = []
     for res, colr in ((prev, "text"), (cur, "accent")):
         if res is not None and res.soma_x is not None and res.soma_y is not None:
@@ -286,8 +272,8 @@ def _soma_card(p, x, top, w, h, prev, cur):
     p.text(lx + 10, top - 16, "Anterior", 7, False, "muted")
     p.c.setFillColor(p.col["accent"]); p.c.circle(lx + 51, top - 14, 3, fill=1, stroke=0)
     p.text(lx + 58, top - 16, "Atual", 7, False, "muted")
-    _somatochart(p, x + 10, top - 22 - 148, w - 20, 148, prev, cur)
-    y = top - 22 - 148 - 14
+    _somatochart(p, x + 10, top - 22 - 178, w - 20, 178, prev, cur)
+    y = top - 22 - 178 - 14
     for t, xx, al in (("", x + 10, "l"), ("Anterior", x + 150, "r"), ("Atual", x + w - 10, "r")):
         p.text(xx, y, t, 7, True, "muted", al)
     p.hline(x + 8, x + w - 8, y - 5, width=0.8)
@@ -380,7 +366,7 @@ def build_report(path: Path | str, patient: Patient, current: HistoryEntry, prev
     _composition(p, M, top, half, row_h, prev_res, cur)
     _fat_card(p, M + half + GAP, top, half, row_h, patient, prev_res, cur)
     top -= row_h + GAP
-    row_h = 255.0
+    row_h = 285.0
     _muscle_card(p, M, top, half, row_h, patient, prev_res, cur)
     _soma_card(p, M + half + GAP, top, half, row_h, prev_res, cur)
     top -= row_h + GAP

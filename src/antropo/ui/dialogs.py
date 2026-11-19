@@ -274,12 +274,12 @@ class ImportDialog(QDialog):
         self.items = workbook.assessments
         self.imported = 0
         self.setWindowTitle(f"Importar avaliações - {patient.name}")
-        self.resize(620, 420)
+        self.resize(760, 460)
         hint = QLabel("Marque as avaliações que deseja importar e confira as datas. Avaliações sem data na planilha "
                       "ficam desmarcadas: informe a data para importá-las.")
         hint.setWordWrap(True)
-        self.table = QTableWidget(len(self.items), 4)
-        self.table.setHorizontalHeaderLabels(["Importar", "Aba", "Data da avaliação", "Medidas preenchidas"])
+        self.table = QTableWidget(len(self.items), 5)
+        self.table.setHorizontalHeaderLabels(["Importar", "Aba", "Data da avaliação", "Medidas", "Situação"])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.edits = []
@@ -291,19 +291,37 @@ class ImportDialog(QDialog):
             e = make_date_edit(a.date)
             self.edits.append(e)
             self.table.setCellWidget(r, 2, e)
-            self.table.setItem(r, 3, QTableWidgetItem(str(len(a.measures))))
+            n = QTableWidgetItem(str(len(a.measures))); n.setTextAlignment(Qt.AlignCenter)
+            self.table.setItem(r, 3, n)
+            status = QTableWidgetItem("Pronta para importar" if a.date else "Sem data na planilha: informe a data")
             if not a.date:
-                e.dateChanged.connect(lambda _d, row=r: self.table.item(row, 0).setCheckState(Qt.Checked))
+                status.setForeground(QColor("#B26A00"))
+                e.dateChanged.connect(lambda _d, row=r: self._date_set(row))
+            self.table.setItem(r, 4, status)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setColumnWidth(2, 150)
+        self.table.verticalHeader().setDefaultSectionSize(40)
+        from PySide6.QtWidgets import QPushButton
+        all_on = QPushButton("Marcar todas"); all_off = QPushButton("Desmarcar todas")
+        all_on.clicked.connect(lambda: self._mark_all(Qt.Checked)); all_off.clicked.connect(lambda: self._mark_all(Qt.Unchecked))
+        marks = QHBoxLayout(); marks.addWidget(all_on); marks.addWidget(all_off); marks.addStretch(1)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Ok).setText("Importar")
         buttons.button(QDialogButtonBox.Ok).setObjectName("primary")
         buttons.button(QDialogButtonBox.Cancel).setText("Pular")
         buttons.accepted.connect(self._import); buttons.rejected.connect(self.reject)
         lay = QVBoxLayout(self)
-        lay.addWidget(hint); lay.addWidget(self.table, 1); lay.addWidget(buttons)
+        lay.addWidget(hint); lay.addLayout(marks); lay.addWidget(self.table, 1); lay.addWidget(buttons)
+
+    def _mark_all(self, state):
+        for r in range(self.table.rowCount()):
+            self.table.item(r, 0).setCheckState(state)
+
+    def _date_set(self, row: int):
+        self.table.item(row, 0).setCheckState(Qt.Checked)
+        self.table.item(row, 4).setText("Pronta para importar")
+        self.table.item(row, 4).setForeground(QColor(self.palette().text().color()))
 
     def _import(self):
         problems = []

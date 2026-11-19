@@ -15,6 +15,9 @@ from .pages import PatientsPage, SettingsPage
 from .theme import stylesheet
 
 
+ASSETS = (Path(__file__).parent / "assets").as_posix()      # ícones do tema (check, setas)
+
+
 class MainWindow(QMainWindow):
     def __init__(self, repo: Repository, settings, conn):
         super().__init__()
@@ -57,8 +60,9 @@ class MainWindow(QMainWindow):
         self.patients.refresh()
 
     def apply_theme(self):
-        QApplication.instance().setStyleSheet(stylesheet(self.settings.ui_colors(), self.settings.font_size))
-        view = self.patients.view                      # refaz os gráficos com as novas cores
+        QApplication.instance().setStyleSheet(stylesheet(self.settings.ui_colors(), self.settings.font_size, ASSETS))
+        self.patients.refresh(keep=True)               # refaz a lista e os gráficos com as novas cores
+        view = self.patients.view
         if view.patient is not None:
             e = view.current_entry()
             view.load(view.patient.id, e.assessment.id if e else None)
@@ -89,6 +93,7 @@ def install_excepthook() -> None:
 
 def main() -> int:
     app = QApplication(sys.argv)
+    app.setStyle("Fusion")                  # aparência igual em qualquer Windows e boa base para o tema
     app.setApplicationName("NutriHR")
     install_excepthook()
     icon = Path(__file__).parent / "assets" / "icon.png"

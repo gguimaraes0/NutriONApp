@@ -1,6 +1,7 @@
 """Páginas principais: pacientes (lista + histórico + longitudinal) e configurações."""
 from __future__ import annotations
 
+import html
 import sqlite3
 from pathlib import Path
 from typing import Callable, List, Optional
@@ -128,6 +129,7 @@ class LineChart(QWidget):
 # ------------------------------------------------------------------ paciente
 class PatientView(QWidget):
     changed = Signal()          # algo foi salvo/excluído: a lista precisa atualizar
+    deleted = Signal()          # paciente excluído: voltar à tela vazia
 
     def __init__(self, repo: Repository, get_settings: Callable[[], Settings]):
         super().__init__()
@@ -140,6 +142,8 @@ class PatientView(QWidget):
         self.btn_new = QPushButton("+ Nova avaliação"); self.btn_new.setObjectName("primary")
         self.btn_edit = QPushButton("Editar paciente")
         self.btn_archive = QPushButton("Arquivar")
+        self.btn_delete = QPushButton("Excluir paciente"); self.btn_delete.setObjectName("danger")
+        self.btn_delete.clicked.connect(self.delete_patient)
         self.btn_export = QPushButton("Exportar…"); self.btn_trash = QPushButton("Lixeira")
         self.btn_export.clicked.connect(self.export_patient)
         self.btn_trash.clicked.connect(self.open_trash)
@@ -149,7 +153,7 @@ class PatientView(QWidget):
         head = QHBoxLayout()
         left = QVBoxLayout(); left.addWidget(self.title); left.addWidget(self.subtitle)
         head.addLayout(left, 1)
-        for b in (self.btn_export, self.btn_trash, self.btn_edit, self.btn_archive, self.btn_new):
+        for b in (self.btn_export, self.btn_trash, self.btn_edit, self.btn_archive, self.btn_delete, self.btn_new):
             head.addWidget(b)
 
         # ---- aba Avaliações
@@ -352,6 +356,17 @@ class PatientView(QWidget):
             self.load(self.patient.id)
             self.changed.emit()
 
+    def delete_patient(self):
+        n = len(self.repo.list_assessments(self.patient.id))
+        if QMessageBox.question(
+                self, "Excluir paciente",
+                f"Excluir definitivamente {self.patient.name} e {n} avaliação(ões)?\n\n"
+                "Esta ação não pode ser desfeita. Se só quiser tirar da lista, use Arquivar.",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        self.repo.delete_patient(self.patient.id)
+        self.deleted.emit()
+
     def toggle_archive(self):
         self.patient.archived = not self.patient.archived
         self.repo.update_patient(self.patient)
@@ -419,6 +434,7 @@ class PatientsPage(QWidget):
         side.setMinimumWidth(240); side.setMaximumWidth(340)
         self.view = PatientView(repo, get_settings)
         self.view.changed.connect(lambda: self.refresh(keep=True))
+        self.view.deleted.connect(self.refresh)
         self.empty = QLabel("Selecione um paciente ou crie um novo.")
         self.empty.setAlignment(Qt.AlignCenter); self.empty.setObjectName("muted")
         self.stack = QStackedWidget(); self.stack.addWidget(self.empty); self.stack.addWidget(self.view)
@@ -432,14 +448,22 @@ class PatientsPage(QWidget):
         self.list.blockSignals(True); self.list.clear()
         for p in self.repo.list_patients(self.search.text(), self.archived.isChecked()):
             n = len(self.repo.list_assessments(p.id))
-            it = QListWidgetItem(f"{p.name}\n{n} avaliação(ões)" if n != 1 else f"{p.name}\n1 avaliação")
+            it = QListWidgetItem()
             it.setData(Qt.UserRole, p.id)
-            it.setSizeHint(QSize(0, 48))
+            it.setSizeHint(QSize(0, 54))
             self.list.addItem(it)
+            col = self.get_settings().ui_colors()
+            label = QLabel(f"<b>{html.escape(p.name)}</b><br><span style='color:{col['muted']}; font-size:11px'>"
+                           f"{'1 avaliação' if n == 1 else f'{n} avaliações'}"
+                           f"{'  ·  arquivado' if p.archived else ''}</span>")
+            label.setTextFormat(Qt.RichText)
+            label.setStyleSheet("background: transparent; padding-left: 4px;")
+            label.setAttribute(Qt.WA_TransparentForMouseEvents)
+            self.list.setItemWidget(it, label)
             if p.id == current:
                 self.list.setCurrentItem(it)
         self.list.blockSignals(False)
-        if current is None:
+        if current is None or self.list.currentItem() is None:
             self.stack.setCurrentIndex(0)
 
     def select(self, item, _prev=None):

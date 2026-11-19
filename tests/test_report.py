@@ -191,6 +191,24 @@ class PatientReportTest(ExportTest):
         self.assertIn("1,0 kg de gordura", msgs[0])
         self.assertEqual(len(pat.friendly_messages(h[0].results, None)) >= 1, True)
 
+    def test_guidance_and_return_date_in_patient_report(self):
+        a = self.repo.get_assessment(self.ids[2])
+        a.guidance = "Beba mais água e mantenha o treino de força."
+        a.next_visit = date(2025, 6, 10)
+        self.repo.update_assessment(a)
+        t = self.text(export_patient_report(self.repo, self.s, self.ids[2]), pages=2)
+        self.assertIn("Orientações do seu profissional", t)
+        self.assertIn("Beba mais água", t)
+        self.assertIn("Próximo retorno: 10/06/2025", t)
+        again = self.repo.get_assessment(self.ids[2])
+        self.assertEqual((again.guidance, again.next_visit), (a.guidance, a.next_visit))
+
+    def test_total_since_first_assessment_message(self):
+        from antropo.services import history
+        h = history(self.repo, self.p.id)
+        msgs = pat.friendly_messages(h[2].results, h[1].results, h[0].results)
+        self.assertTrue(any("primeira avaliação" in m and "3,8 kg" in m for m in msgs), msgs)
+
     def test_somatochart_outline_is_closed_curve_inside_axes(self):
         pts = somatochart.outline_points()
         self.assertGreater(len(pts), 60)

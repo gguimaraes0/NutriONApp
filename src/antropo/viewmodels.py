@@ -75,6 +75,8 @@ class AssessmentForm:
         self.equation = assessment.equation if assessment else default_equation
         self.target_fat_pct = assessment.target_fat_pct if assessment else default_target
         self.notes = assessment.notes if assessment else ""
+        self.guidance = assessment.guidance if assessment else ""
+        self.next_visit: Optional[date] = assessment.next_visit if assessment else None
         self._text: Dict[str, List[str]] = {k: ["", "", ""] for k in MEASURE_KEYS}
         for k, vals in (assessment.measures if assessment else {}).items():
             for i, v in enumerate(vals[:3]):
@@ -159,7 +161,7 @@ class AssessmentForm:
         if self.errors():
             raise ValueError("; ".join(self.errors()))
         return Assessment(self.patient.id, self.date, self.measures(), self.equation, self.target_fat_pct,
-                          self.notes, assessment_id)
+                          self.notes, assessment_id, guidance=self.guidance, next_visit=self.next_visit)
 
     def preview(self) -> Optional[Results]:
         """Resultados ao vivo; None enquanto faltar o básico (data, massa ou estatura)."""

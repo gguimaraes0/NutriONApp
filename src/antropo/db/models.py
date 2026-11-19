@@ -32,3 +32,5 @@ class Assessment:
     target_fat_pct: float = 20.0
     notes: str = ""
     id: Optional[int] = None
+    guidance: str = ""                      # orientações para o paciente (saem no relatório dele)
+    next_visit: Optional[date] = None        # data do próximo retorno

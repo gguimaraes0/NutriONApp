@@ -1,7 +1,7 @@
 """Janelas de cadastro: paciente e avaliação (com cálculo ao vivo)."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Callable, Dict, List, Optional
 
 from PySide6.QtCore import QDate, Qt
@@ -142,11 +142,16 @@ class AssessmentDialog(QDialog):
         self.equation.setCurrentIndex(max(0, self.equation.findData(self.form.equation)))
         self.target = QDoubleSpinBox(); self.target.setRange(1, 99); self.target.setDecimals(1)
         self.target.setSuffix(" %"); self.target.setValue(self.form.target_fat_pct)
+        self.visit_on = QCheckBox("Marcar retorno"); self.visit_on.setChecked(self.form.next_visit is not None)
+        self.visit = make_date_edit(self.form.next_visit or (date.today() + timedelta(days=30)))
+        self.visit.setEnabled(self.visit_on.isChecked())
+        self.visit_on.toggled.connect(self.visit.setEnabled)
         top = QHBoxLayout()
         for text, w in (("Data da avaliação", self.date), ("Equação de % de gordura", self.equation),
-                        ("Meta de gordura", self.target)):
+                        ("Meta de gordura", self.target), ("Próximo retorno (opcional)", self.visit_on)):
             col = QVBoxLayout(); lab = QLabel(text); lab.setObjectName("muted")
             col.addWidget(lab); col.addWidget(w); top.addLayout(col)
+        top.addWidget(self.visit, 0, Qt.AlignBottom)
         top.addStretch(1)
         self.copied = QLabel("")
         if self.form.prefilled:
@@ -190,6 +195,9 @@ class AssessmentDialog(QDialog):
 
         self.notes = QPlainTextEdit(self.form.notes); self.notes.setPlaceholderText("Observações da avaliação")
         self.notes.setFixedHeight(54)
+        self.guidance = QPlainTextEdit(self.form.guidance)
+        self.guidance.setPlaceholderText("Orientações para o paciente (saem no relatório do paciente: alimentação, treino, retorno...)")
+        self.guidance.setFixedHeight(64)
         self.error = QLabel(""); self.error.setStyleSheet("color:#B3261E;"); self.error.setWordWrap(True)
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Save).setText("Salvar avaliação")
@@ -199,7 +207,7 @@ class AssessmentDialog(QDialog):
 
         body = QHBoxLayout(); body.addWidget(scroll, 1); body.addWidget(card)
         lay = QVBoxLayout(self)
-        lay.addLayout(top); lay.addWidget(self.copied); lay.addLayout(body, 1); lay.addWidget(self.notes); lay.addWidget(self.error)
+        lay.addLayout(top); lay.addWidget(self.copied); lay.addLayout(body, 1); lay.addWidget(self.guidance); lay.addWidget(self.notes); lay.addWidget(self.error)
         lay.addWidget(buttons)
         self.date.dateChanged.connect(self._header_changed)
         self.equation.currentIndexChanged.connect(self._header_changed)
@@ -249,6 +257,8 @@ class AssessmentDialog(QDialog):
     def _save(self):
         self._header_changed()
         self.form.notes = self.notes.toPlainText()
+        self.form.guidance = self.guidance.toPlainText().strip()
+        self.form.next_visit = from_qdate(self.visit.date()) if self.visit_on.isChecked() else None
         odd = self.form.unusual_values()
         if odd and QMessageBox.question(
                 self, "Valores incomuns",

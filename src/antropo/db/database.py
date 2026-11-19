@@ -4,7 +4,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 MIGRATIONS = {
     1: """
@@ -39,6 +39,10 @@ MIGRATIONS = {
     """,
     2: """
     ALTER TABLE assessments ADD COLUMN deleted_at TEXT;      -- lixeira: preenchido = avaliação excluída
+    """,
+    3: """
+    ALTER TABLE assessments ADD COLUMN guidance TEXT NOT NULL DEFAULT '';   -- orientações que saem no relatório do paciente
+    ALTER TABLE assessments ADD COLUMN next_visit TEXT;                     -- data do próximo retorno (AAAA-MM-DD)
     """,
 }
 

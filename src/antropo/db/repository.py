@@ -128,7 +128,8 @@ class Repository:
     def _assessment(row) -> Assessment:
         return Assessment(id=row["id"], patient_id=row["patient_id"], date=date.fromisoformat(row["date"]),
                           measures=json.loads(row["measures"]), equation=row["equation"],
-                          target_fat_pct=row["target_fat_pct"], notes=row["notes"])
+                          target_fat_pct=row["target_fat_pct"], notes=row["notes"], guidance=row["guidance"],
+                          next_visit=date.fromisoformat(row["next_visit"]) if row["next_visit"] else None)
 
     def add_assessment(self, a: Assessment) -> Assessment:
         patient = self.get_patient(a.patient_id)
@@ -136,8 +137,10 @@ class Repository:
             raise ValidationError("Paciente não encontrado")
         a.measures = self._validate_assessment(a, patient)
         cur = self.conn.execute(
-            "INSERT INTO assessments(patient_id,date,equation,target_fat_pct,measures,notes) VALUES (?,?,?,?,?,?)",
-            (a.patient_id, a.date.isoformat(), a.equation, a.target_fat_pct, json.dumps(a.measures), a.notes))
+            "INSERT INTO assessments(patient_id,date,equation,target_fat_pct,measures,notes,guidance,next_visit) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (a.patient_id, a.date.isoformat(), a.equation, a.target_fat_pct, json.dumps(a.measures), a.notes,
+             a.guidance, a.next_visit.isoformat() if a.next_visit else None))
         self.conn.commit()
         a.id = cur.lastrowid
         return a
@@ -147,8 +150,9 @@ class Repository:
         if a.id is None or patient is None:
             raise ValidationError("Avaliação ou paciente não encontrado")
         a.measures = self._validate_assessment(a, patient)
-        self.conn.execute("UPDATE assessments SET date=?,equation=?,target_fat_pct=?,measures=?,notes=? WHERE id=?",
-                          (a.date.isoformat(), a.equation, a.target_fat_pct, json.dumps(a.measures), a.notes, a.id))
+        self.conn.execute("UPDATE assessments SET date=?,equation=?,target_fat_pct=?,measures=?,notes=?,guidance=?,next_visit=? WHERE id=?",
+                          (a.date.isoformat(), a.equation, a.target_fat_pct, json.dumps(a.measures), a.notes,
+                           a.guidance, a.next_visit.isoformat() if a.next_visit else None, a.id))
         self.conn.commit()
 
     def get_assessment(self, assessment_id: int, include_deleted: bool = False) -> Optional[Assessment]:

@@ -1,6 +1,7 @@
 """Páginas principais: pacientes (lista + histórico + longitudinal) e configurações."""
 from __future__ import annotations
 
+import re
 import html
 import sqlite3
 from pathlib import Path
@@ -534,10 +535,16 @@ class SettingsPage(QWidget):
         for w in (self.accent, pick, clear):
             accent_row.addWidget(w)
         self.dark = QCheckBox("Modo escuro (o PDF continua claro)"); self.dark.setChecked(settings.dark_mode)
+        # aparência vale na hora, sem precisar de "Salvar"
+        self.theme.currentIndexChanged.connect(self.apply_look)
+        self.dark.toggled.connect(self.apply_look)
+        self.accent.editingFinished.connect(self.apply_look)
+        clear.clicked.connect(self.apply_look)
         self.font = QComboBox()
         for label, px in (("Pequena", 12), ("Normal", 13), ("Grande", 15), ("Muito grande", 17)):
             self.font.addItem(label, px)
         self.font.setCurrentIndex(max(0, self.font.findData(settings.font_size)))
+        self.font.currentIndexChanged.connect(self.apply_look)
         look = QGroupBox("Aparência"); f1 = QFormLayout(look)
         f1.addRow("Paleta", self.theme); f1.addRow("Cor de destaque", accent_row)
         f1.addRow("Tamanho da letra", self.font); f1.addRow("", self.dark)
@@ -623,6 +630,24 @@ class SettingsPage(QWidget):
         c = QColorDialog.getColor(QColor(self.accent.text() or self.settings.colors()["accent"]), self, "Cor de destaque")
         if c.isValid():
             self.accent.setText(c.name().upper())
+            self.apply_look()
+
+    def apply_look(self, *_):
+        """Aplica e grava só a aparência (paleta, cor, modo escuro, letra) assim que muda."""
+        accent = self.accent.text().strip()
+        if accent and not re.match(r"^#[0-9a-fA-F]{6}$", accent):
+            return                                    # cor ainda incompleta: espera o usuário terminar
+        new = Settings(**{**self.settings.__dict__, "theme": self.theme.currentData(), "custom_accent": accent,
+                          "dark_mode": self.dark.isChecked(), "font_size": self.font.currentData()})
+        if new == self.settings:
+            return
+        try:
+            settings_mod.save(new)
+        except (ValueError, OSError) as e:
+            QMessageBox.warning(self, "Aparência", str(e))
+            return
+        self.settings.__dict__.update(new.__dict__)
+        self.applied.emit()
 
     def backup_now(self):
         try:

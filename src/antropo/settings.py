@@ -90,7 +90,7 @@ class Settings:
         c["surface"] = "#FFFFFF"
         c["accent_text"] = c["accent"]
         if self.dark_mode:
-            c.update(DARK_OVERRIDES)
+            c.update(DARK_OVERRIDES.get(self.theme, DARK_OVERRIDES[DEFAULT_THEME]))
             c["accent_text"] = _lighten(c["accent"], 0.45)
         return c
 
@@ -101,9 +101,18 @@ class Settings:
         return c
 
 
-DARK_OVERRIDES = {"background": "#1C1612", "surface": "#2A211B", "border": "#43362B", "text": "#F1E7DD",
-                  "muted": "#B5A494", "accent_soft": "#3B2B20", "sidebar": "#120D0A", "sidebar_active": "#33251C",
-                  "previous": "#6B5545"}
+# Modo escuro de cada paleta (o fundo escuro acompanha o tom da paleta escolhida)
+DARK_OVERRIDES = {
+    "caramelo": {"background": "#1C1612", "surface": "#2A211B", "border": "#43362B", "text": "#F1E7DD",
+                 "muted": "#B5A494", "accent_soft": "#3B2B20", "sidebar": "#120D0A", "sidebar_active": "#33251C",
+                 "previous": "#6B5545"},
+    "petroleo": {"background": "#0F1918", "surface": "#172523", "border": "#2A403D", "text": "#E6F1EF",
+                 "muted": "#9DB3AF", "accent_soft": "#1D3532", "sidebar": "#0A1312", "sidebar_active": "#17403B",
+                 "previous": "#4E6B67"},
+    "grafite": {"background": "#141922", "surface": "#1D2431", "border": "#333D4D", "text": "#E8EDF5",
+                "muted": "#A3AEC0", "accent_soft": "#25324A", "sidebar": "#0D1118", "sidebar_active": "#2A3446",
+                "previous": "#52627A"},
+}
 
 
 def _lighten(hex_color: str, amount: float) -> str:

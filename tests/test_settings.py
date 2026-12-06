@@ -85,5 +85,15 @@ class DarkAndFontTest(unittest.TestCase):
             self.assertEqual(css.count("{") , css.count("}"))
 
 
+    def test_dark_follows_each_palette(self):
+        seen = set()
+        for key in st.PALETTES:
+            c = st.Settings(theme=key, dark_mode=True).ui_colors()
+            seen.add(c["background"])
+            self.assertLess(int(c["background"][1:3], 16), 0x30)     # fundo realmente escuro
+            self.assertGreater(int(c["text"][1:3], 16), 0xC0)        # texto claro
+        self.assertEqual(len(seen), len(st.PALETTES))
+
+
 if __name__ == "__main__":
     unittest.main()

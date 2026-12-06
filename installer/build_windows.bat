@@ -1,5 +1,5 @@
 @echo off
-REM Gera o instalador NutriON-Setup.exe. Rode com duplo clique, em um Windows com internet,
+REM Gera o instalador NutriHR-Setup.exe. Rode com duplo clique, em um Windows com internet,
 REM com Python 3.11+ instalado (marque "Add python.exe to PATH") e Inno Setup 6 (https://jrsoftware.org/isdl.php).
 cd /d "%~dp0.."
 python -m venv .build-venv || goto erro
@@ -14,7 +14,7 @@ if not exist %ISCC% set ISCC="%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"
 if not exist %ISCC% (echo Instale o Inno Setup 6 e rode de novo. & goto erro)
 %ISCC% installer\antropo.iss || goto erro
 echo.
-echo Pronto: dist-installer\NutriON-Setup.exe
+echo Pronto: dist-installer\NutriHR-Setup.exe
 pause
 exit /b 0
 :erro

@@ -28,6 +28,7 @@ class ImportedAssessment:
     tab: str
     date: Optional[date]                       # None = a aba não tem data de avaliação
     measures: Dict[str, List[Optional[float]]]
+    source: str = ""                           # arquivo de origem (quando se importa mais de um)
 
 
 @dataclass
@@ -101,3 +102,54 @@ def read_workbook(path: Path | str) -> ImportedWorkbook:
         result.assessments.append(ImportedAssessment(name, _date(ws["G3"].value), measures))
     result.assessments.sort(key=lambda a: (a.date is None, a.date or date.max, a.tab))
     return result
+
+
+# ---------------------------------------------------------------- vários arquivos de uma vez
+def _norm_name(name: str) -> str:
+    import re
+    import unicodedata
+    t = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def same_measures(a: Dict[str, List[Optional[float]]], b: Dict[str, List[Optional[float]]]) -> bool:
+    def norm(m):
+        out = {}
+        for k, vals in m.items():
+            t = tuple(None if v is None else round(float(v), 4) for v in list(vals)[:3])
+            if any(v is not None for v in t):
+                out[k] = t
+        return out
+    return norm(a) == norm(b)
+
+
+def merge_workbooks(workbooks: List[ImportedWorkbook], sources: List[str]) -> ImportedWorkbook:
+    """Junta planilhas do MESMO paciente (ex.: 6 avaliações por arquivo) numa só, sem repetir avaliações iguais."""
+    best = max(workbooks, key=lambda w: (not w.birth_missing, len(w.assessments)))
+    merged = ImportedWorkbook(best.patient, birth_missing=all(w.birth_missing for w in workbooks))
+    for wb, src in zip(workbooks, sources):
+        merged.empty_tabs += wb.empty_tabs
+        for a in wb.assessments:
+            if any(a.date == b.date and same_measures(a.measures, b.measures) for b in merged.assessments):
+                continue                                           # a mesma avaliação repetida em outro arquivo
+            merged.assessments.append(ImportedAssessment(a.tab, a.date, a.measures, src))
+    merged.assessments.sort(key=lambda a: (a.date is None, a.date or date.max, a.source, a.tab))
+    return merged
+
+
+def read_workbooks(paths: List[Path | str]):
+    """Lê vários arquivos e agrupa por paciente (pelo nome dentro da planilha).
+
+    Devolve (lista de ImportedWorkbook, lista de erros "arquivo: motivo")."""
+    groups: Dict[str, List] = {}
+    errors: List[str] = []
+    for path in paths:
+        try:
+            wb = read_workbook(path)
+        except Exception as ex:                                    # um arquivo ruim não derruba os outros
+            errors.append(f"{Path(str(path)).name}: {ex}")
+            continue
+        groups.setdefault(_norm_name(wb.patient.name), []).append((wb, Path(str(path)).stem))
+    merged = [merge_workbooks([w for w, _ in items], [s for _, s in items]) for items in groups.values()]
+    return merged, errors
+

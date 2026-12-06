@@ -26,6 +26,18 @@ def from_qdate(q: QDate) -> date:
     return date(q.year(), q.month(), q.day())
 
 
+def fit_to_screen(dlg, width: int, height: int) -> None:
+    """Tamanho desejado, mas nunca maior que a área útil da tela (notebooks pequenos, escala de 125%/150%)."""
+    from PySide6.QtWidgets import QApplication
+    screen = QApplication.primaryScreen()
+    if screen:
+        a = screen.availableGeometry()
+        width, height = min(width, int(a.width() * 0.96)), min(height, int(a.height() * 0.92))
+    dlg.resize(width, height)
+
+
+from ..importer import same_measures  # noqa: E402
+
 CALENDAR_TEXT = "#2A1D16"          # cor dos dias do calendário; o tema atualiza (claro/escuro)
 
 
@@ -129,7 +141,7 @@ class AssessmentDialog(QDialog):
         self.repo, self.patient, self.assessment = repo, patient, assessment
         self.form = AssessmentForm(patient, assessment, default_equation, default_target, previous)
         self.setWindowTitle(f"{'Editar' if assessment else 'Nova'} avaliação - {patient.name}")
-        self.resize(1080, 720)
+        fit_to_screen(self, 1080, 720)
         self.edits: Dict[str, List[QLineEdit]] = {}
         self.final_labels: Dict[str, QLabel] = {}
         self.msg_labels: Dict[str, QLabel] = {}
@@ -187,7 +199,7 @@ class AssessmentDialog(QDialog):
         self.preview = QLabel("Preencha ao menos massa e estatura para ver os resultados.")
         self.preview.setWordWrap(True); self.preview.setTextFormat(Qt.RichText)
         self.preview.setAlignment(Qt.AlignTop)
-        card = QFrame(); card.setObjectName("card"); card.setFixedWidth(290)
+        card = QFrame(); card.setObjectName("card"); card.setFixedWidth(250)
         cl = QVBoxLayout(card)
         head = QLabel("<b>Resultados ao vivo</b>"); cl.addWidget(head); cl.addWidget(self.preview, 1)
         self.pending = QLabel(""); self.pending.setWordWrap(True); self.pending.setStyleSheet("color:#A66A00;")
@@ -291,28 +303,34 @@ class ImportDialog(QDialog):
         super().__init__(parent)
         self.repo, self.patient, self.equation, self.target = repo, patient, equation, target
         self.items = workbook.assessments
+        self.existing = repo.list_assessments(patient.id)
         self.imported = 0
         self.setWindowTitle(f"Importar avaliações - {patient.name}")
-        self.resize(760, 460)
+        fit_to_screen(self, 760, 460)
         hint = QLabel("Marque as avaliações que deseja importar e confira as datas. Avaliações sem data na planilha "
                       "ficam desmarcadas: informe a data para importá-las.")
         hint.setWordWrap(True)
         self.table = QTableWidget(len(self.items), 5)
-        self.table.setHorizontalHeaderLabels(["Importar", "Aba", "Data da avaliação", "Medidas", "Situação"])
+        self.table.setHorizontalHeaderLabels(["Importar", "Arquivo / aba", "Data da avaliação", "Medidas", "Situação"])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.edits = []
         for r, a in enumerate(self.items):
             chk = QTableWidgetItem(); chk.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
-            chk.setCheckState(Qt.Checked if a.date else Qt.Unchecked)
+            dup = a.date is not None and any(x.date == a.date and same_measures(x.measures, a.measures)
+                                             for x in self.existing)
+            chk.setCheckState(Qt.Checked if a.date and not dup else Qt.Unchecked)
             self.table.setItem(r, 0, chk)
-            self.table.setItem(r, 1, QTableWidgetItem(a.tab))
+            self.table.setItem(r, 1, QTableWidgetItem(f"{a.source} · {a.tab}" if a.source else a.tab))
             e = make_date_edit(a.date)
             self.edits.append(e)
             self.table.setCellWidget(r, 2, e)
             n = QTableWidgetItem(str(len(a.measures))); n.setTextAlignment(Qt.AlignCenter)
             self.table.setItem(r, 3, n)
-            status = QTableWidgetItem("Pronta para importar" if a.date else "Sem data na planilha: informe a data")
+            status = QTableWidgetItem("Já cadastrada neste paciente" if dup else
+                                      "Pronta para importar" if a.date else "Sem data na planilha: informe a data")
+            if dup:
+                status.setForeground(QColor("#6B6B6B"))
             if not a.date:
                 status.setForeground(QColor("#B26A00"))
                 e.dateChanged.connect(lambda _d, row=r: self._date_set(row))
@@ -366,7 +384,7 @@ class TrashDialog(QDialog):
         from PySide6.QtWidgets import QListWidget, QListWidgetItem, QPushButton
         self.repo, self.patient, self.changed = repo, patient, False
         self.setWindowTitle(f"Lixeira - {patient.name}")
-        self.resize(460, 360)
+        fit_to_screen(self, 460, 360)
         self.list = QListWidget()
         self.info = QLabel("As avaliações aqui podem ser recuperadas. Itens com mais de 60 dias são apagados "
                            "automaticamente.")

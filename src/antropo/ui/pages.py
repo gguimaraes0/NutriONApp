@@ -11,7 +11,7 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
-                               QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSpinBox, QSplitter,
+                               QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea, QSpinBox, QSplitter,
                                QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from .. import services, settings as settings_mod
@@ -22,7 +22,7 @@ from ..report.pdf import fmt, fmt_date
 from ..settings import PALETTES, Settings
 from .. import __version__
 from ..errorlog import log_exception  # noqa: F401  (usado pelo app.py)
-from ..importer import read_workbook
+from ..importer import merge_workbooks, read_workbook, read_workbooks
 from ..viewmodels import chart_series, comparison_table, longitudinal_table, patient_subtitle
 from .dialogs import AssessmentDialog, ImportDialog, PatientDialog, TrashDialog
 from ..exporter import export_csv, export_xlsx
@@ -141,24 +141,25 @@ class PatientView(QWidget):
         self.title = QLabel(); self.title.setObjectName("title")
         self.subtitle = QLabel(); self.subtitle.setObjectName("subtitle")
         self.btn_new = QPushButton("+ Nova avaliação"); self.btn_new.setObjectName("primary")
-        self.btn_edit = QPushButton("Editar paciente")
-        self.btn_archive = QPushButton("Arquivar")
-        self.btn_delete = QPushButton("Excluir paciente"); self.btn_delete.setObjectName("danger")
-        self.btn_delete.clicked.connect(self.delete_patient)
-        self.btn_export = QPushButton("Exportar…"); self.btn_trash = QPushButton("Lixeira")
-        self.btn_export.clicked.connect(self.export_patient)
-        self.btn_trash.clicked.connect(self.open_trash)
         self.btn_new.clicked.connect(self.new_assessment)
-        self.btn_edit.clicked.connect(self.edit_patient)
-        self.btn_archive.clicked.connect(self.toggle_archive)
+        # ações secundárias ficam num menu "Mais": o cabeçalho cabe em telas pequenas
+        self.btn_more = QPushButton("Mais")
+        more = QMenu(self.btn_more)
+        more.addAction("Editar paciente", self.edit_patient)
+        self.btn_archive = more.addAction("Arquivar", self.toggle_archive)
+        more.addAction("Importar mais avaliações (planilhas)…", self.import_more)
+        more.addAction("Exportar dados…", self.export_patient)
+        more.addAction("Lixeira de avaliações", self.open_trash)
+        more.addSeparator()
+        more.addAction("Excluir paciente…", self.delete_patient)
+        self.btn_more.setMenu(more)
         head = QHBoxLayout()
         left = QVBoxLayout(); left.addWidget(self.title); left.addWidget(self.subtitle)
         head.addLayout(left, 1)
-        for b in (self.btn_export, self.btn_trash, self.btn_edit, self.btn_archive, self.btn_delete, self.btn_new):
-            head.addWidget(b)
+        head.addWidget(self.btn_more); head.addWidget(self.btn_new)
 
         # ---- aba Avaliações
-        self.av_list = QListWidget(); self.av_list.setFixedWidth(210)
+        self.av_list = QListWidget(); self.av_list.setFixedWidth(176)
         self.av_list.currentRowChanged.connect(self.show_assessment)
         self.compare = QComboBox(); self.compare.currentIndexChanged.connect(self.refresh_dashboard)
         self.kpis = [KpiCard(t) for t in ("Massa corporal", "% de gordura", "Massa muscular", "Cintura")]
@@ -166,19 +167,29 @@ class PatientView(QWidget):
         for k in self.kpis:
             kp.addWidget(k)
         self.table_holder = QVBoxLayout()
-        self.btn_pdf = QPushButton("Relatório técnico"); self.btn_pdf.setToolTip("PDF completo, para o profissional"); self.btn_pdf.setObjectName("primary")
-        self.btn_pdf_pac = QPushButton("Relatório do paciente"); self.btn_pdf_pac.setToolTip("PDF simples e visual para entregar ao paciente")
-        self.btn_pdf_pac.clicked.connect(lambda: self.make_pdf(patient_version=True))
+        self.btn_pdf = QPushButton("Gerar relatório"); self.btn_pdf.setObjectName("primary")
+        menu = QMenu(self.btn_pdf)
+        menu.addAction("Relatório técnico (para o profissional)", lambda: self.make_pdf("tecnico"))
+        menu.addAction("Relatório do paciente (simples e visual)", lambda: self.make_pdf("paciente"))
+        menu.addSeparator()
+        menu.addAction("Os dois (técnico e paciente)", lambda: self.make_pdf("ambos"))
+        self.btn_pdf.setMenu(menu)
         self.btn_edit_av = QPushButton("Editar avaliação")
         self.btn_del_av = QPushButton("Excluir"); self.btn_del_av.setObjectName("danger")
-        self.btn_pdf.clicked.connect(self.make_pdf)
         self.btn_edit_av.clicked.connect(self.edit_assessment)
         self.btn_del_av.clicked.connect(self.delete_assessment)
-        bar = QHBoxLayout()
+        bar = QHBoxLayout()                               # linha 1: com o que comparar
         lab = QLabel("Comparar com:"); lab.setObjectName("muted")
         bar.addWidget(lab); bar.addWidget(self.compare, 1)
-        bar.addWidget(self.btn_edit_av); bar.addWidget(self.btn_del_av); bar.addWidget(self.btn_pdf_pac); bar.addWidget(self.btn_pdf)
-        right = QVBoxLayout(); right.addLayout(bar); right.addLayout(kp); right.addLayout(self.table_holder, 1)
+        actions = QHBoxLayout()                           # linha 2: ações da avaliação (não estouram em telas estreitas)
+        actions.addStretch(1)
+        actions.addWidget(self.btn_edit_av); actions.addWidget(self.btn_del_av); actions.addWidget(self.btn_pdf)
+        from PySide6.QtWidgets import QSizePolicy
+        self.compare.setSizeAdjustPolicy(QComboBox.AdjustToContents); self.compare.setMinimumWidth(190)
+        for b in (self.btn_edit_av, self.btn_del_av, self.btn_pdf, self.btn_more, self.btn_new):
+            b.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)      # o texto do botão nunca é cortado
+            b.setMinimumWidth(b.fontMetrics().horizontalAdvance(b.text()) + 44)
+        right = QVBoxLayout(); right.addLayout(bar); right.addLayout(actions); right.addLayout(kp); right.addLayout(self.table_holder, 1)
         self.dash = QWidget(); dl = QHBoxLayout(self.dash); dl.setContentsMargins(0, 8, 0, 0)
         dl.addWidget(self.av_list); dl.addLayout(right, 1)
         self.empty_av = QLabel("Nenhuma avaliação ainda.\nClique em “+ Nova avaliação” para começar.")
@@ -359,6 +370,33 @@ class PatientView(QWidget):
             self.load(self.patient.id)
             self.changed.emit()
 
+    def import_more(self):
+        """Adiciona a este paciente as avaliações de uma ou mais planilhas (ex.: o 2º arquivo com Av.7 a Av.12)."""
+        paths, _ = QFileDialog.getOpenFileNames(self, "Escolher planilhas deste paciente", str(Path.home()),
+                                                "Planilhas Excel (*.xlsx *.xlsm)")
+        if not paths:
+            return
+        wbs, errors = [], []
+        for path in paths:
+            try:
+                wbs.append((read_workbook(path), Path(path).stem))
+            except Exception as ex:
+                errors.append(f"{Path(path).name}: {ex}")
+        if errors:
+            QMessageBox.warning(self, "Importar planilhas", "Não consegui ler:\n" + "\n".join(errors))
+        if not wbs:
+            return
+        wb = merge_workbooks([w for w, _ in wbs], [n for _, n in wbs])
+        if not wb.assessments:
+            QMessageBox.information(self, "Importar planilhas", "As planilhas não têm medidas preenchidas.")
+            return
+        s = self.get_settings()
+        dlg = ImportDialog(self.repo, self.patient, wb, s.default_equation, s.default_target_fat_pct, self)
+        dlg.exec()
+        if dlg.imported:
+            self.changed.emit()
+            self.load(self.patient.id)
+
     def delete_patient(self):
         n = len(self.repo.list_assessments(self.patient.id))
         if QMessageBox.question(
@@ -376,18 +414,20 @@ class PatientView(QWidget):
         self.load(self.patient.id)
         self.changed.emit()
 
-    def make_pdf(self, *_, patient_version: bool = False):
+    def make_pdf(self, kind: str = "tecnico"):
         e = self.current_entry()
         if e is None:
             return
         prev = self.base_entry(e)
+        fns = {"tecnico": [export_report], "paciente": [export_patient_report],
+               "ambos": [export_report, export_patient_report]}[kind]
         try:
-            fn = export_patient_report if patient_version else export_report
-            path = fn(self.repo, self.get_settings(), e.assessment.id, prev.assessment.id if prev else None)
+            paths = [fn(self.repo, self.get_settings(), e.assessment.id, prev.assessment.id if prev else None)
+                     for fn in fns]
         except Exception as ex:                       # mostra o motivo em vez de fechar o programa
             QMessageBox.critical(self, "Não foi possível gerar o relatório", str(ex))
             return
-        self.offer_open(path)
+        self.offer_open(paths)
 
     def make_longitudinal(self):
         ids = [self.long_table.item(r, 0).data(Qt.UserRole) for r in range(self.long_table.rowCount())
@@ -402,18 +442,20 @@ class PatientView(QWidget):
             return
         self.offer_open(path)
 
-    def offer_open(self, path: Path):
+    def offer_open(self, paths):
+        paths = [paths] if isinstance(paths, Path) else list(paths)
         box = QMessageBox(self)
-        box.setWindowTitle("Relatório gerado")
-        box.setText(f"Salvo em:\n{path}")
-        open_btn = box.addButton("Abrir PDF", QMessageBox.AcceptRole)
+        box.setWindowTitle("Relatório gerado" if len(paths) == 1 else "Relatórios gerados")
+        box.setText("Salvo em:\n" + "\n".join(str(p) for p in paths))
+        open_btn = box.addButton("Abrir PDF" if len(paths) == 1 else "Abrir os PDFs", QMessageBox.AcceptRole)
         folder_btn = box.addButton("Abrir pasta", QMessageBox.ActionRole)
         box.addButton("Fechar", QMessageBox.RejectRole)
         box.exec()
         if box.clickedButton() is open_btn:
-            open_file(path)
+            for p in paths:
+                open_file(p)
         elif box.clickedButton() is folder_btn:
-            open_file(path.parent)
+            open_file(paths[0].parent)
 
 
 class PatientsPage(QWidget):
@@ -434,7 +476,7 @@ class PatientsPage(QWidget):
         side = QWidget(); sl = QVBoxLayout(side); sl.setContentsMargins(0, 0, 8, 0)
         for w in (self.search, self.archived, self.list, new, imp):
             sl.addWidget(w)
-        side.setMinimumWidth(240); side.setMaximumWidth(340)
+        side.setMinimumWidth(210); side.setMaximumWidth(340)
         self.view = PatientView(repo, get_settings)
         self.view.changed.connect(lambda: self.refresh(keep=True))
         self.view.deleted.connect(self.refresh)
@@ -487,30 +529,46 @@ class PatientsPage(QWidget):
 
 
     def import_workbook(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Escolher planilha", str(Path.home()), "Planilhas Excel (*.xlsx *.xlsm)")
-        if not path:
+        """Importa uma ou várias planilhas. Planilhas do mesmo paciente (ex.: 6 avaliações por arquivo) viram um só."""
+        paths, _ = QFileDialog.getOpenFileNames(self, "Escolher planilhas (pode marcar várias)", str(Path.home()),
+                                                "Planilhas Excel (*.xlsx *.xlsm)")
+        if not paths:
             return
-        try:
-            wb = read_workbook(path)
-        except Exception as ex:
-            QMessageBox.warning(self, "Importar planilha", f"Não consegui ler a planilha:\n{ex}")
-            return
-        note = ("A planilha não tem a data de nascimento: informe para que a idade seja calculada corretamente."
-                if wb.birth_missing else "Confira os dados lidos da planilha.")
-        same = [p for p in self.repo.list_patients(wb.patient.name, True) if p.name.strip().lower() == wb.patient.name.lower()]
-        if same:
-            note += " Atenção: já existe um paciente com este nome."
-        d = PatientDialog(self.repo, wb.patient, self, title="Importar paciente", note=note)
-        if not d.exec():
-            return
-        if wb.assessments:
-            s = self.get_settings()
-            ImportDialog(self.repo, d.patient, wb, s.default_equation, s.default_target_fat_pct, self).exec()
-        else:
-            QMessageBox.information(self, "Importar planilha", "O paciente foi criado, mas a planilha não tem medidas preenchidas.")
+        groups, errors = read_workbooks(paths)
+        if errors:
+            QMessageBox.warning(self, "Importar planilhas", "Não consegui ler:\n" + "\n".join(errors))
+        last_id = None
+        s = self.get_settings()
+        for n, wb in enumerate(groups, start=1):
+            step = f" ({n} de {len(groups)})" if len(groups) > 1 else ""
+            existing = [p for p in self.repo.list_patients(wb.patient.name, True)
+                        if p.name.strip().lower() == wb.patient.name.strip().lower()]
+            patient = None
+            if existing:
+                ask = QMessageBox.question(
+                    self, "Paciente já cadastrado" + step,
+                    f"Já existe um paciente chamado {existing[0].name}.\n\nAdicionar estas avaliações a ele?\n"
+                    "(Escolha Não para cadastrar como outro paciente.)",
+                    QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel, QMessageBox.Yes)
+                if ask == QMessageBox.Cancel:
+                    break
+                if ask == QMessageBox.Yes:
+                    patient = existing[0]
+            if patient is None:
+                note = ("A planilha não tem a data de nascimento: informe para que a idade seja calculada corretamente."
+                        if wb.birth_missing else "Confira os dados lidos da planilha.")
+                d = PatientDialog(self.repo, wb.patient, self, title="Importar paciente" + step, note=note)
+                if not d.exec():
+                    continue
+                patient = d.patient
+            if wb.assessments:
+                ImportDialog(self.repo, patient, wb, s.default_equation, s.default_target_fat_pct, self).exec()
+            else:
+                QMessageBox.information(self, "Importar planilha", f"{patient.name}: a planilha não tem medidas preenchidas.")
+            last_id = patient.id
         self.refresh()
         for r in range(self.list.count()):
-            if self.list.item(r).data(Qt.UserRole) == d.patient.id:
+            if self.list.item(r).data(Qt.UserRole) == last_id:
                 self.list.setCurrentRow(r)
                 self.select(self.list.item(r))
 

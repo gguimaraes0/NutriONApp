@@ -1,5 +1,5 @@
-; Inno Setup: cria NutriON-Setup.exe (instalador comum do Windows, sem precisar de administrador).
-#define AppName "NutriON"
+; Inno Setup: cria NutriHR-Setup.exe (instalador comum do Windows, sem precisar de administrador).
+#define AppName "NutriHR"
 #define AppVersion "1.0.0"
 
 [Setup]
@@ -11,12 +11,12 @@ DefaultGroupName={#AppName}
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\dist-installer
-OutputBaseFilename=NutriON-Setup
+OutputBaseFilename=NutriHR-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-SetupIconFile=nutrion.ico
-UninstallDisplayIcon={app}\NutriON.exe
+SetupIconFile=nutrihr.ico
+UninstallDisplayIcon={app}\NutriHR.exe
 UninstallDisplayName={#AppName}
 ArchitecturesInstallIn64BitMode=x64compatible
 
@@ -27,13 +27,13 @@ Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortugue
 Name: "desktopicon"; Description: "Criar um atalho na Área de Trabalho"; Flags: checkedonce
 
 [Files]
-Source: "..\dist\NutriON\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "..\dist\NutriHR\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
-Name: "{group}\{#AppName}"; Filename: "{app}\NutriON.exe"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\NutriON.exe"; Tasks: desktopicon
+Name: "{group}\{#AppName}"; Filename: "{app}\NutriHR.exe"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\NutriHR.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\NutriON.exe"; Description: "Abrir o NutriON agora"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\NutriHR.exe"; Description: "Abrir o NutriHR agora"; Flags: nowait postinstall skipifsilent
 
-; Os dados do paciente ficam em %APPDATA%\NutriON e NÃO são apagados ao desinstalar ou atualizar.
+; Os dados do paciente ficam em %APPDATA%\NutriHR e NÃO são apagados ao desinstalar ou atualizar.

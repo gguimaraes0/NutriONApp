@@ -24,8 +24,15 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.settings, self.conn = settings, conn
         self.setWindowTitle("NutriHR - Avaliação antropométrica")
-        self.resize(1280, 800)
-        side = QFrame(); side.setObjectName("sidebar"); side.setFixedWidth(200)
+        # cabe em notebooks pequenos: nunca maior que a área útil da tela (sem passar por baixo da barra de tarefas)
+        screen = QApplication.primaryScreen()
+        area = screen.availableGeometry() if screen else None
+        w, h = (min(1280, int(area.width() * 0.96)), min(800, int(area.height() * 0.94))) if area else (1280, 800)
+        self.setMinimumSize(880, 520)
+        self.resize(w, h)
+        if area:
+            self.move(area.x() + (area.width() - w) // 2, area.y() + (area.height() - h) // 2)
+        side = QFrame(); side.setObjectName("sidebar"); side.setFixedWidth(168)
         sl = QVBoxLayout(side)
         brand = QLabel("NutriHR"); brand.setObjectName("brand"); sl.addWidget(brand)
         self.stack = QStackedWidget()
